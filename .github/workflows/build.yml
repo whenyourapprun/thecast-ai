@@ -22,6 +22,7 @@ jobs:
             dist/*.AppImage
             dist/*.deb
             dist/*.tar.gz
+            dist/latest-linux.yml
 
   windows:
     runs-on: windows-latest
@@ -35,7 +36,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: thecast-ai-windows
-          path: dist/*.exe
+          path: |
+            dist/*.exe
+            dist/latest.yml
 
   macos:
     runs-on: macos-latest
@@ -52,3 +55,4 @@ jobs:
           path: |
             dist/*.dmg
             dist/*.zip
+            dist/latest-mac.yml

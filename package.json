@@ -1,7 +1,7 @@
 {
   "name": "thecast-ai",
   "productName": "THECAST-AI",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "THECAST-AI — DeepSeek Harness desktop application (Linux / Windows / macOS)",
   "main": "src/main.js",
   "author": {
@@ -104,8 +104,18 @@
     "afterPack": "scripts/after-pack.js",
     "portable": {
       "artifactName": "THECAST-AI-${version}-portable.${ext}"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "whenyourapprun",
+        "repo": "thecast-ai-download"
+      }
+    ]
   },
   "homepage": "https://thecast.ai",
-  "desktopName": "thecast-ai.desktop"
+  "desktopName": "thecast-ai.desktop",
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
 }

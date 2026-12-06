@@ -779,11 +779,42 @@ function buildMenu() {
             detail: 'DeepSeek Harness 데스크톱 애플리케이션\nElectron ' + process.versions.electron + ' / Chromium ' + process.versions.chrome + '\nNode ' + process.versions.node
           })
         },
-        { label: 'DeepSeek Harness GitHub', click: () => shell.openExternal('https://github.com/deepseek-ai/deepseek-harness') }
+        { label: 'DeepSeek Harness GitHub', click: () => shell.openExternal('https://github.com/deepseek-ai/deepseek-harness') },
+        { type: 'separator' },
+        { label: '업데이트 확인', click: async () => { if (!updater) return dialog.showMessageBox({ type: 'info', message: '업데이트는 설치된 앱에서만 확인할 수 있습니다.' }); try { const r = await updater.checkForUpdates(); if (r && r.updateInfo && r.updateInfo.version === APP_VERSION) return dialog.showMessageBox({ type: 'info', message: '최신 버전입니다.', detail: APP_NAME + ' ' + APP_VERSION }); } catch (err) { dialog.showMessageBox({ type: 'error', message: '업데이트 확인 실패', detail: err.message }); } } }
       ]
     }
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+/* ------------------------------------------------------------- updater --- */
+let updater = null;
+
+function setupUpdater() {
+  if (!app.isPackaged) return;
+  try {
+    const { autoUpdater } = require('electron-updater');
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.on('error', (err) => console.error('[update]', err && err.message));
+    autoUpdater.on('update-downloaded', async (info) => {
+      const { response } = await dialog.showMessageBox({
+        type: 'info',
+        title: '업데이트 준비 완료',
+        message: APP_NAME + ' ' + info.version + ' 준비 완료',
+        detail: '지금 재시작하면 새 버전이 적용됩니다.',
+        buttons: ['지금 재시작', '나중에'],
+        defaultId: 0,
+        cancelId: 1
+      });
+      if (response === 0) autoUpdater.quitAndInstall();
+    });
+    updater = autoUpdater;
+    setTimeout(() => { autoUpdater.checkForUpdates().catch(() => {}); }, 8000);
+  } catch (err) {
+    console.error('[update] setup failed:', err.message);
+  }
 }
 
 /* ---------------------------------------------------------------- ipc ----- */
@@ -879,6 +910,7 @@ if (!gotLock) {
 
     createWindow();
     registerIpc();
+    setupUpdater();
 
     const s = store();
     const autoId = s.lastUsedId && s.items.some((item) => item.id === s.lastUsedId) ? s.lastUsedId : s.items[0].id;
