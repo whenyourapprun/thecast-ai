@@ -8,7 +8,7 @@
  * that "dsh web" requires.
  */
 
-const { app, BrowserWindow, Menu, ipcMain, shell, session, nativeTheme, dialog } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, shell, session, nativeTheme, dialog, WebContentsView } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -170,7 +170,7 @@ const CONNECTION_ICON_DATA_URL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA
 /* Replace the DSH brand with the active connection; click it to switch (or expand). */
 async function applyConnectionBadge() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (!/^https?:/i.test(mainWindow.webContents.getURL())) return;
+  if (!/^https?:/i.test(dshWC().getURL())) return;
   const conn = currentConnection();
   if (!conn) return;
   const detail = conn.kind === 'remote' ? conn.url : 'http://' + conn.host + ':' + conn.port;
@@ -215,8 +215,8 @@ async function applyConnectionBadge() {
   ].join('');
 
   try {
-    await mainWindow.webContents.insertCSS(CONNECTION_BADGE_CSS);
-    await mainWindow.webContents.executeJavaScript('(function(){' + body + '})();');
+    await dshWC().insertCSS(CONNECTION_BADGE_CSS);
+    await dshWC().executeJavaScript('(function(){' + body + '})();');
   } catch (err) {
     console.error('[thecast] badge injection failed:', err.message);
   }
@@ -227,10 +227,10 @@ const DRACULA_CSS = "html,body{background:#282a36 !important;}\nbody{color:#f8f8
 /* Default Dracula palette for the DSH UI. */
 async function applyDraculaTheme() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (!/^https?:/i.test(mainWindow.webContents.getURL())) return;
+  if (!/^https?:/i.test(dshWC().getURL())) return;
   if (store().theme === 'default') return;
   try {
-    await mainWindow.webContents.insertCSS(DRACULA_CSS);
+    await dshWC().insertCSS(DRACULA_CSS);
   } catch (err) {
     console.error('[thecast] theme injection failed:', err.message);
   }
@@ -449,7 +449,11 @@ async function waitForServer(conn, timeoutMs) {
 /* ------------------------------------------------------------------ ui ---- */
 
 let mainWindow = null;
+let dshView = null;
 let loading = true;
+
+const dshWC = () => (dshView && !dshView.webContents.isDestroyed() ? dshView.webContents : null);
+const shellWC = () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null);
 let connectToken = 0;
 
 function iconFile() {
@@ -468,12 +472,14 @@ function savePrefs(patch) {
 }
 
 function onStartPage() {
-  return Boolean(mainWindow) && !mainWindow.isDestroyed() && mainWindow.webContents.getURL().startsWith('file:');
+  const wc = dshWC();
+  return Boolean(wc) && wc.getURL().startsWith('file:');
 }
 
 function sendToStart(channel, payload) {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (onStartPage()) mainWindow.webContents.send(channel, payload);
+  const wc = dshWC();
+  if (!wc) return;
+  if (onStartPage()) wc.send(channel, payload);
 }
 
 function progress(message) {
@@ -491,10 +497,22 @@ function createWindow() {
     minHeight: 620,
     show: true,
     transparent: false,
-    backgroundColor: '#0b0e14',
+    backgroundColor: '#282a36',
     title: APP_NAME,
     icon: iconFile(),
     autoHideMenuBar: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'shell-preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: true
+    }
+  });
+
+  mainWindow.loadFile(path.join(__dirname, 'shell.html'));
+
+  dshView = new WebContentsView({
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -503,31 +521,36 @@ function createWindow() {
       spellcheck: true
     }
   });
+  mainWindow.contentView.addChildView(dshView);
 
-  /* Keep the window/taskbar title stable: the DSH page sets it to the session name. */
-  mainWindow.webContents.on('page-title-updated', (event) => {
+  const layout = () => {
+    if (!mainWindow || mainWindow.isDestroyed() || !dshView) return;
+    const [w, h] = mainWindow.getContentSize();
+    dshView.setBounds({ x: 0, y: 46, width: w, height: Math.max(0, h - 46) });
+  };
+  layout();
+  mainWindow.on('resize', layout);
+
+  mainWindow.on('close', () => {
+    try { savePrefs({ windowBounds: mainWindow.getNormalBounds() }); } catch { }
+  });
+
+  const wc = dshView.webContents;
+
+  wc.on('page-title-updated', (event) => {
     event.preventDefault();
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitle(APP_NAME);
   });
 
-  mainWindow.loadFile(startPage());
-
-  mainWindow.on('close', () => {
-    try {
-      savePrefs({ windowBounds: mainWindow.getNormalBounds() });
-    } catch { /* window already gone */ }
-  });
-
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+  wc.setWindowOpenHandler(({ url }) => {
     const conn = currentConnection();
     if (conn && conn.kind === 'remote' && /^https?:/i.test(url)) {
-      /* Remote installs may open an SSO/QR popup that must share this session. */
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
           width: 1100,
           height: 800,
-          backgroundColor: '#0b0e14',
+          backgroundColor: '#282a36',
           autoHideMenuBar: true,
           webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
         }
@@ -537,11 +560,10 @@ function createWindow() {
     return { action: 'deny' };
   });
 
-  mainWindow.webContents.on('will-navigate', (event, url) => {
+  wc.on('will-navigate', (event, url) => {
     if (url.startsWith('file:')) return;
     const conn = currentConnection();
     if (conn && conn.kind === 'remote') {
-      /* Login flows may hop between hosts; keep them inside the app. */
       if (!/^https?:/i.test(url)) event.preventDefault();
       return;
     }
@@ -552,18 +574,19 @@ function createWindow() {
     }
   });
 
-  mainWindow.webContents.on('did-finish-load', () => {
+  wc.on('did-finish-load', () => {
     applyDraculaTheme();
     applyConnectionBadge();
   });
 
-  mainWindow.webContents.on('did-fail-load', (_event, code, description, failedUrl, isMainFrame) => {
+  wc.on('did-fail-load', (_event, code, description, failedUrl, isMainFrame) => {
     if (!isMainFrame || code === -3) return;
     if (!loading) {
       failConnect('페이지를 불러오지 못했습니다.\n' + description + ' (' + code + ')\n' + failedUrl);
     }
   });
 
+  wc.loadFile(startPage()).catch(() => {});
   return mainWindow;
 }
 
@@ -582,48 +605,50 @@ function currentTarget() {
 async function showPicker() {
   connectToken++;
   loading = true;
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const wc = dshWC();
+  if (!mainWindow || mainWindow.isDestroyed() || !wc) return;
   mainWindow.setTitle(APP_NAME);
   try {
-    await mainWindow.loadFile(startPage());
+    await wc.loadFile(startPage());
   } catch { /* window gone */ }
 }
 
 async function failConnect(message) {
   loading = false;
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const wc = dshWC();
+  if (!mainWindow || mainWindow.isDestroyed() || !wc) return;
   if (!onStartPage()) {
-    try { await mainWindow.loadFile(startPage()); } catch { /* window gone */ }
+    try { await wc.loadFile(startPage()); } catch { /* window gone */ }
   }
-  mainWindow.webContents.send('thecast:error', String(message));
+  wc.send('thecast:error', String(message));
   mainWindow.setTitle(APP_NAME + ' — 연결 실패');
 }
 
 function loadUrl(url, token) {
   return new Promise((resolve, reject) => {
     const win = mainWindow;
-    if (!win || win.isDestroyed()) return reject(new Error('window closed'));
+    const wc = dshWC();
+    if (!win || win.isDestroyed() || !wc) return reject(new Error('window closed'));
     if (token !== connectToken) return resolve();
 
     let settled = false;
     const onFinish = () => {
       if (settled || token !== connectToken) return;
       settled = true;
-      win.webContents.removeListener('did-fail-load', onFail);
+      wc.removeListener('did-fail-load', onFail);
       loading = false;
-      win.setBackgroundColor('#0b0e14');
-      setTimeout(() => { if (!win.isDestroyed()) win.show(); }, 60);
+      setTimeout(() => { if (win && !win.isDestroyed()) win.show(); }, 60);
       resolve();
     };
     const onFail = (_e, code, description, failedUrl, isMainFrame) => {
       if (settled || !isMainFrame || code === -3) return;
       settled = true;
-      win.webContents.removeListener('did-finish-load', onFinish);
+      wc.removeListener('did-finish-load', onFinish);
       reject(new Error(description + ' (' + code + ')\n' + failedUrl));
     };
-    win.webContents.once('did-finish-load', onFinish);
-    win.webContents.on('did-fail-load', onFail);
-    win.loadURL(url).catch((err) => { if (!settled) { settled = true; reject(err); } });
+    wc.once('did-finish-load', onFinish);
+    wc.on('did-fail-load', onFail);
+    wc.loadURL(url).catch((err) => { if (!settled) { settled = true; reject(err); } });
   });
 }
 
@@ -697,6 +722,8 @@ function buildMenu() {
     {
       label: '파일',
       submenu: [
+        { label: '새 ChatGPT 탭', accelerator: 'CmdOrCtrl+T', click: () => { newChatTab(); } },
+        { type: 'separator' },
         { label: '연결 설정 파일 열기', click: () => shell.openPath(connectionsFile()) },
         { label: '로그 폴더 열기', click: () => shell.openPath(app.getPath('logs')) },
         { type: 'separator' },
@@ -817,6 +844,172 @@ function setupUpdater() {
   }
 }
 
+/* -------------------------------------------------------------- tabs ------ */
+let uiState = null;
+
+const chatFile = () => path.join(app.getPath('userData'), 'chat.json');
+const openaiKeyFile = () => path.join(app.getPath('userData'), 'openai.key');
+
+function loadUiState() {
+  const saved = readJson(chatFile()) || {};
+  const tabs = Array.isArray(saved.tabs) ? saved.tabs.filter((t) => t && t.id) : [];
+  if (!tabs.some((t) => t.id === 'dsh')) tabs.unshift({ id: 'dsh', kind: 'dsh', title: 'DeepSeek' });
+  uiState = {
+    tabs,
+    activeId: saved.activeId && tabs.some((t) => t.id === saved.activeId) ? saved.activeId : 'dsh',
+    chats: saved.chats || {},
+    model: saved.model || 'gpt-4o-mini'
+  };
+}
+
+function saveUiState() {
+  if (!uiState) return;
+  writeJson(chatFile(), { tabs: uiState.tabs, activeId: uiState.activeId, chats: uiState.chats, model: uiState.model });
+}
+
+function readOpenAiKey() {
+  try { return fs.readFileSync(openaiKeyFile(), 'utf8').trim(); } catch { return ''; }
+}
+
+function broadcastTabs() {
+  const wc = shellWC();
+  if (!wc || !uiState) return;
+  wc.send('ui:tabs', { tabs: uiState.tabs, activeId: uiState.activeId, chats: uiState.chats });
+}
+
+function applyActiveTab() {
+  if (!dshView || !uiState || !mainWindow) return;
+  const tab = uiState.tabs.find((t) => t.id === uiState.activeId);
+  const showDsh = !tab || tab.kind === 'dsh';
+  try { dshView.setVisible(showDsh); } catch { /* view gone */ }
+  if (showDsh) {
+    const [w, h] = mainWindow.getContentSize();
+    dshView.setBounds({ x: 0, y: 46, width: w, height: Math.max(0, h - 46) });
+  }
+}
+
+function newChatTab() {
+  if (!uiState) loadUiState();
+  const n = uiState.tabs.filter((t) => t.kind === 'chat').length + 1;
+  const id = 'chat-' + Date.now().toString(36);
+  uiState.tabs.push({ id, kind: 'chat', title: 'ChatGPT ' + n });
+  uiState.activeId = id;
+  saveUiState();
+  applyActiveTab();
+  broadcastTabs();
+  return id;
+}
+
+function registerTabIpc() {
+  ipcMain.handle('ui:getState', () => ({
+    tabs: uiState.tabs,
+    activeId: uiState.activeId,
+    chats: uiState.chats,
+    hasKey: Boolean(readOpenAiKey()),
+    model: uiState.model,
+    icon: CONNECTION_ICON_DATA_URL
+  }));
+
+  ipcMain.handle('ui:newChat', () => { newChatTab(); return true; });
+
+  ipcMain.handle('ui:closeTab', (_event, id) => {
+    uiState.tabs = uiState.tabs.filter((t) => t.id !== id);
+    if (!uiState.tabs.some((t) => t.id === 'dsh')) uiState.tabs.unshift({ id: 'dsh', kind: 'dsh', title: 'DeepSeek' });
+    if (!uiState.tabs.some((t) => t.id === uiState.activeId)) uiState.activeId = 'dsh';
+    delete uiState.chats[id];
+    saveUiState();
+    applyActiveTab();
+    broadcastTabs();
+    return true;
+  });
+
+  ipcMain.handle('ui:selectTab', (_event, id) => {
+    if (!uiState.tabs.some((t) => t.id === id)) return false;
+    uiState.activeId = id;
+    saveUiState();
+    applyActiveTab();
+    broadcastTabs();
+    return true;
+  });
+
+  ipcMain.handle('settings:save', (_event, payload) => {
+    const apiKey = payload && payload.apiKey ? String(payload.apiKey).trim() : '';
+    if (apiKey) {
+      fs.mkdirSync(path.dirname(openaiKeyFile()), { recursive: true });
+      fs.writeFileSync(openaiKeyFile(), apiKey, { mode: 0o600 });
+    }
+    if (payload && payload.model) uiState.model = String(payload.model);
+    saveUiState();
+    return { hasKey: Boolean(readOpenAiKey()), model: uiState.model };
+  });
+
+  ipcMain.on('ui:mounted', () => { applyActiveTab(); broadcastTabs(); });
+
+  ipcMain.handle('chat:send', async (event, payload) => {
+    const tabId = payload && payload.tabId;
+    const model = (payload && payload.model) || uiState.model;
+    const messages = (payload && Array.isArray(payload.messages)) ? payload.messages : [];
+    const sender = event.sender;
+    const done = (error) => { try { sender.send('chat:done', { tabId, error }); } catch { /* gone */ } };
+
+    const key = readOpenAiKey();
+    if (!key) return done('OpenAI API 키가 설정되지 않았습니다. ⚙ 설정에서 입력하세요.');
+
+    let response;
+    try {
+      response = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+        body: JSON.stringify({ model, messages, stream: true })
+      });
+    } catch (err) {
+      return done('OpenAI 요청 실패: ' + err.message);
+    }
+
+    if (!response.ok || !response.body) {
+      let detail = '';
+      try { detail = (await response.text()).slice(0, 400); } catch { /* ignore */ }
+      return done('OpenAI 오류 ' + response.status + ': ' + detail);
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let answer = '';
+
+    try {
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+        let index;
+        while ((index = buffer.indexOf('\n')) >= 0) {
+          const line = buffer.slice(0, index).trim();
+          buffer = buffer.slice(index + 1);
+          if (!line.startsWith('data:')) continue;
+          const data = line.slice(5).trim();
+          if (!data || data === '[DONE]') continue;
+          try {
+            const parsed = JSON.parse(data);
+            const delta = parsed.choices && parsed.choices[0] && parsed.choices[0].delta && parsed.choices[0].delta.content;
+            if (delta) {
+              answer += delta;
+              try { sender.send('chat:delta', { tabId, text: delta }); } catch { /* gone */ }
+            }
+          } catch { /* partial json */ }
+        }
+      }
+    } catch (err) {
+      return done('응답 스트림 오류: ' + err.message);
+    }
+
+    uiState.chats[tabId] = messages.concat([{ role: 'assistant', content: answer }]);
+    saveUiState();
+    done();
+    return true;
+  });
+}
+
 /* ---------------------------------------------------------------- ipc ----- */
 
 function registerIpc() {
@@ -902,6 +1095,7 @@ if (!gotLock) {
     });
 
     buildMenu();
+    loadUiState();
 
     if (process.argv.includes('--self-test')) {
       runSelfTest();
@@ -910,6 +1104,7 @@ if (!gotLock) {
 
     createWindow();
     registerIpc();
+    registerTabIpc();
     setupUpdater();
 
     const s = store();
@@ -922,11 +1117,11 @@ if (!gotLock) {
     if (IS_SMOKE) {
       setTimeout(async () => {
         try {
-          const image = await mainWindow.webContents.capturePage();
+          const image = await (dshWC() || mainWindow.webContents).capturePage();
           const out = process.env.THECAST_SMOKE_OUT || path.join(os.tmpdir(), 'thecast-smoke.png');
           fs.writeFileSync(out, image.toPNG());
           console.log('[smoke] captured ' + out + ' ' + image.getSize().width + 'x' + image.getSize().height);
-          console.log('[smoke] title=' + mainWindow.getTitle() + ' url=' + mainWindow.webContents.getURL());
+          console.log('[smoke] title=' + mainWindow.getTitle() + ' url=' + dshWC().getURL());
           console.log('[smoke] ok');
         } catch (err) {
           console.error('[smoke] failed: ' + err.message);
