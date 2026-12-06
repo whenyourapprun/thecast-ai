@@ -14,6 +14,19 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 exports.default = async function afterPack(context) {
+  /* macOS: ad-hoc sign so Apple Silicon can launch the unsigned build. */
+  if (context.electronPlatformName === 'darwin') {
+    const appName = context.packager.appInfo.productFilename + '.app';
+    const appPath = path.join(context.appOutDir, appName);
+    try {
+      require('node:child_process').execFileSync('codesign', ['--force', '--deep', '--sign', '-', appPath], { stdio: 'inherit' });
+      console.log('  • ad-hoc signed ' + appPath);
+    } catch (err) {
+      console.warn('  • ad-hoc signing failed: ' + err.message);
+    }
+    return;
+  }
+
   if (context.electronPlatformName !== 'linux') return;
 
   const appOutDir = context.appOutDir;
