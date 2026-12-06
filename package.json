@@ -1,0 +1,111 @@
+{
+  "name": "thecast-ai",
+  "productName": "THECAST-AI",
+  "version": "1.0.0",
+  "description": "THECAST-AI — DeepSeek Harness desktop application (Linux / Windows / macOS)",
+  "main": "src/main.js",
+  "author": {
+    "name": "THECAST",
+    "email": "thecast@blacksmithio.com"
+  },
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check src/main.js && node --check src/preload.js",
+    "dist": "electron-builder",
+    "dist:linux": "electron-builder --linux AppImage deb",
+    "dist:win": "electron-builder --win nsis portable",
+    "dist:mac": "electron-builder --mac dmg zip"
+  },
+  "devDependencies": {
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.thecast.ai",
+    "productName": "THECAST-AI",
+    "copyright": "Copyright © 2026 THECAST",
+    "asar": true,
+    "npmRebuild": false,
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "!**/*.map"
+    ],
+    "extraResources": [
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      }
+    ],
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb",
+        "tar.gz"
+      ],
+      "category": "Development",
+      "executableName": "thecast-ai",
+      "icon": "build/icon.png",
+      "synopsis": "THECAST-AI desktop app",
+      "description": "THECAST-AI — a desktop application for DeepSeek Harness.",
+      "desktop": {
+        "entry": {
+          "Name": "THECAST-AI",
+          "Comment": "THECAST-AI 데스크톱 앱",
+          "Keywords": "ai;deepseek;harness;thecast;",
+          "StartupWMClass": "thecast-ai"
+        }
+      },
+      "executableArgs": [
+        "--no-sandbox"
+      ],
+      "syncDesktopName": true
+    },
+    "deb": {
+      "packageCategory": "devel",
+      "priority": "optional",
+      "depends": [
+        "libnss3",
+        "libgbm1",
+        "libasound2"
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "THECAST-AI-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "THECAST-AI",
+      "artifactName": "THECAST-AI-Setup-${version}.${ext}"
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.developer-tools",
+      "icon": "build/icon.png",
+      "hardenedRuntime": false
+    },
+    "afterPack": "scripts/after-pack.js",
+    "portable": {
+      "artifactName": "THECAST-AI-${version}-portable.${ext}"
+    }
+  },
+  "homepage": "https://thecast.ai",
+  "desktopName": "thecast-ai.desktop"
+}

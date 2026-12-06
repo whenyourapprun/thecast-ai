@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;" />
+<title>THECAST-AI</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0b0e14;
+    --panel: #131822;
+    --panel-hover: #171d29;
+    --line: rgba(148, 163, 184, .14);
+    --text: #e7ecf5;
+    --muted: #8b97ad;
+    --teal: #2dd4bf;
+    --violet: #818cf8;
+    --danger: #f87171;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font: 15px/1.55 -apple-system, "Pretendard", "Noto Sans KR", "Segoe UI", system-ui, sans-serif;
+    background:
+      radial-gradient(1100px 620px at 50% -12%, #16233a 0%, #0b0e14 58%, #080a0f 100%);
+    color: var(--text);
+    overflow-y: auto;
+  }
+  .app { max-width: 860px; margin: 0 auto; padding: 48px 32px 40px; min-height: 100%; display: flex; flex-direction: column; }
+
+  .hero { display: flex; align-items: center; gap: 20px; margin-bottom: 30px; }
+  .logo { width: 76px; height: 76px; flex: 0 0 auto; border-radius: 18px; filter: drop-shadow(0 14px 28px rgba(0, 0, 0, .35)); }
+  .hero h1 { margin: 0; font-size: 25px; letter-spacing: .16em; font-weight: 800; }
+  .hero h1 span { background: linear-gradient(92deg, var(--teal), var(--violet)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero p { margin: 4px 0 0; color: var(--muted); font-size: 13.5px; }
+
+  .list-head { display: flex; align-items: center; justify-content: space-between; margin: 4px 2px 10px; }
+  .list-head h2 { margin: 0; font-size: 13px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+
+  .cards { display: flex; flex-direction: column; gap: 10px; }
+  .card {
+    display: flex; align-items: center; gap: 16px;
+    background: linear-gradient(180deg, rgba(23, 29, 41, .92), rgba(19, 24, 34, .92));
+    border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px;
+    transition: border-color .15s ease, background .15s ease, transform .15s ease;
+  }
+  .card:hover { border-color: rgba(45, 212, 191, .32); background: linear-gradient(180deg, #19202c, #141a25); }
+  .card .glyph { width: 44px; height: 44px; flex: 0 0 auto; border-radius: 12px; display: grid; place-items: center; background: rgba(45, 212, 191, .08); border: 1px solid rgba(45, 212, 191, .18); }
+  .card .glyph.remote { background: rgba(129, 140, 248, .10); border-color: rgba(129, 140, 248, .22); }
+  .card .glyph svg { width: 22px; height: 22px; }
+  .card .meta { flex: 1 1 auto; min-width: 0; }
+  .card .name { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 15.5px; }
+  .card .addr { color: var(--muted); font-size: 12.5px; font-family: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { font-size: 10.5px; letter-spacing: .1em; padding: 2px 7px; border-radius: 999px; color: #a7f3ea; border: 1px solid rgba(45, 212, 191, .35); background: rgba(45, 212, 191, .1); text-transform: uppercase; }
+  .badge.remote { color: #c7d2fe; border-color: rgba(129, 140, 248, .35); background: rgba(129, 140, 248, .1); }
+  .card .actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+
+  button {
+    font: inherit; font-size: 13px; border-radius: 9px; cursor: pointer;
+    border: 1px solid var(--line); background: rgba(148, 163, 184, .07); color: var(--text);
+    padding: 8px 14px; transition: filter .12s ease, border-color .12s ease, background .12s ease;
+  }
+  button:hover { filter: brightness(1.18); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { border-color: rgba(45, 212, 191, .5); background: rgba(45, 212, 191, .14); color: #a7f3ea; font-weight: 600; }
+  button.ghost { padding: 7px 10px; color: var(--muted); }
+  button.ghost:hover { color: var(--text); }
+  button.icon { padding: 7px 9px; display: inline-grid; place-items: center; }
+  button.icon svg { width: 15px; height: 15px; }
+
+  .auto { display: flex; align-items: center; gap: 9px; margin: 22px 2px 0; color: var(--muted); font-size: 13px; cursor: pointer; user-select: none; }
+  .auto input { accent-color: var(--teal); width: 15px; height: 15px; }
+
+  .foot { margin-top: auto; padding-top: 26px; display: flex; justify-content: space-between; color: #4b5568; font-size: 11.5px; letter-spacing: .1em; }
+
+  .error { display: none; margin: 0 0 18px; background: rgba(127, 29, 29, .16); border: 1px solid rgba(248, 113, 113, .35); border-radius: 14px; padding: 15px 18px; }
+  .error.visible { display: block; }
+  .error h2 { margin: 0 0 6px; font-size: 14px; color: #fca5a5; }
+  .error pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 12.5px/1.6 ui-monospace, Menlo, Consolas, monospace; color: #d7dee9; }
+
+  .overlay {
+    position: fixed; inset: 0; display: none; place-items: center; z-index: 20;
+    background: rgba(6, 9, 14, .86); backdrop-filter: blur(6px);
+  }
+  .overlay.visible { display: grid; }
+  .overlay .box { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 30px 40px; }
+  .spinner { width: 20px; height: 20px; border-radius: 50%; border: 2px solid rgba(148, 163, 184, .25); border-top-color: var(--teal); animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .overlay p { margin: 0; color: #c3cddd; font-size: 14px; text-align: center; max-width: 520px; }
+
+  .modal { position: fixed; inset: 0; display: none; place-items: center; z-index: 30; background: rgba(4, 6, 10, .72); }
+  .modal.visible { display: grid; }
+  .modal .sheet {
+    width: min(560px, calc(100vw - 48px)); max-height: calc(100vh - 80px); overflow-y: auto;
+    background: #121722; border: 1px solid var(--line); border-radius: 18px; padding: 24px 26px;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, .55);
+  }
+  .modal h3 { margin: 0 0 18px; font-size: 17px; }
+  .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+  .field > label { font-size: 12px; color: var(--muted); letter-spacing: .04em; }
+  .field input[type=text], .field input[type=number], .field select {
+    font: inherit; font-size: 13.5px; color: var(--text); background: #0d1118;
+    border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; width: 100%;
+  }
+  .field input:focus, .field select:focus { outline: none; border-color: rgba(45, 212, 191, .55); }
+  .row { display: flex; gap: 12px; }
+  .row > .field { flex: 1; }
+  .check { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; margin: 2px 0 16px; }
+  .check input { accent-color: var(--teal); }
+  details.advanced { border-top: 1px solid var(--line); margin: 4px 0 16px; padding-top: 12px; }
+  details.advanced summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+  details.advanced .field { margin-top: 12px; }
+  .modal .sheet-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; }
+  .hint { color: #5f6b80; font-size: 11.5px; }
+</style>
+</head>
+<body>
+  <div class="app">
+    <header class="hero">
+      <img class="logo" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAIAAADdvvtQAAAf+ElEQVR42u2deXQVRfr3q/v2vTcbhJAQEpawC0ZJGFlEIAIv24x6zoiAggOKOj+UmeMZX3FkXM7POeIMRxRwQXFDEJD1PQw4IBiBMLKERTDIFsjGEghZCdl6qeqq94/n3krn3iQERjTB53M8npB09+3b9e2nnnqeqqcIQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAE+elQbv1vqNR+RyHENQ92HuNyueTpnHPOOSoGaRBVVfEhoAUKxOv1ut1uIYSqqrquM8YaUg/nPDw8nBBSXV1NCAkLC3vppZdiY2MtywoNDV2yZEl6ejochrr5FVmUhQsXnjt37tSpzHPnzg0fPhw6poAjNU0jhIwcOWLv3r1du3aFbqtPnz7Cwfz58+WRSO2ju+W/YXx8fEJCghBCUZSIiIh6HoGmMcZGjhy5fPnyqVOnnj17Fn7DOa+qqvJ6vZZleb1eXddRLvW8pbf8NzRNk3Ou63q9XjBo5d7hw1euXDl9+vT//Oc/LpcLDlMURdM0zaW5XC5N01QFPaRbXUCqqjodYTmAUlVVVZRg9wXUk5KS8uXKlY8//viOHTs0TbNtW/7V5XLJQZkgAuVyi3dhoA8pFOcA3jlcUBRFURSXy8UYGzx48Jo1ax5/7LHtO3aAnmrPEPJMBWIAKJdb1gKBVgYNGjR48GDOObjJYDz8MqrT/KCeQYMGrV+/fvr06fWoxyccpfZMRUG53MoCUhTFMI2lS5dOnDjBtu2A4ZII6rkGDBiwbt26GTNmfPvtt263u6HhfbD4kFuwC+Ocq6r649EfJ06c+NVXX1kW/eqrr7xer23bYIF83RARqqoahnHXXXetW7v22Wef3bp1q6ZplNJge+b3e4SCKvo1+EDQc504ceKBBx7YsmWLy+X617/+Ves4K4QQ4tbcnPO+fftu3Lhx5syZW7ZscbvdAeohjoyHoiii1gqhgm51Jxp6rlOnTj300EMbNmzgnG/atMkXNhSCEFJaVta1a9eNGzf+6U9/AvUwxgLyX8F2CL2fW1NAMJIK/r3X683IyJg0adKWzVsqKyurqqoIIYqqMsYGDhw4ffr0V199dfPmzaGhoYwxp6sEMuKc+3q92p5MBI3pkF8B3bp1S0tLO3PmjG3b1KKmaZ4/f37EiBHXfqs0jRDSt29fxhhjzNB1IcQbb7xBCHG73YqiQMDJ5eC/kRdcUF5KVdUWJFathdoeIURUVNQfHn1U8UcO5aDd7XaDFamurjp37tyIESMYY4IIj8eTmZl52223DRw4UEYLVVXlNgcPSVVVr9d7+PDh1NRUec2AtoQ4tTy9zoBWVRVFqfdPjehGCME5D+5DNU1rERNIWrCA4uPj31+06JoHM8pUVRGKYjN7zJgxY8aMafz41atXb9u2DeSjEKL4h19gdQzDIISEh4f36NEjJibG6w1hjJaXl+flnS0pKa4V5bUa3uVy2bYNaouOju7evVtUVFuXy6XrekFBQU5ODoQVQGGiGccwW7APBB2T5ta4bRO/2+KYM6aoqgLWRWYjuG2rvuyEb3AvhCCCKKoihAAf3DRMKVRnu0FObeTIkdOnT09JSenUqZPb7ZYDtOKi4kOHDq1atWrVqlUQU5AaCnbSVVW1bdvtdk+aNGny5MkDBw6Mi4uTf9Vr9Kzs7LS0nV988cUPP/zQREUi1wEkvHr16lVYWFhaUlpSUlxaWlpcXFxUVFRcXFxcXFxYWFhSUnLh/IWKikohBKWMUco5r7h6NevMmfz8/LN5Z/Nyc/Py8s6fP59/4UJeXt75c+eys7Pz8/Pfeecd+JS+fZN8PpBhCCHefffdefPmydkdNrMtwLQYZfL3qampCZ0TnE63sxOEbosQMmbMmMOHD8uzGGWWaZmmSS0LejQhhGGY77//flRUFKlvCgryXxtPTWvfvn1sbGz79u3j4uLkz+3bt+/QoUPr1q1TUlLy8nLLysoYY4wy0zArKirGjx/v0rS2bdtGRERERES0adMmKioqIqJVZGRkq1atIiMjIyIioLWSkpJsZoOGbGaDK20z29ANXdcNw6CUUkpN0zQMg1oW/CCEOHHiRGxsrOIgQD1z5swBiZiGaRo+qEVBRoZumIZpGIbNGFwtKSkJNfRz06NHjxMnTk6aNGl/eroQglKq6/qLL764f//+UaNGkUYnsNYKyLYZY4xSRpnNbDASwm8hnNi2bVmUMabruhBixYoVpO6Uahl0mD9/vhDCsizTNC3LYoyJ+jBNk1FmGoYQoqDgcr9+/QhOur0Z3nQA4Jf07NUrOyv74YcfJoScOnlKCAEtkZSU1K9fv4KCgnvvvZcQ4vF4VAfO8XmtBaKMUsooY4yZpimEqLhasWLFij/+8Y8pKSlDhgz5wx/+sGTJErA91KI+LJqcnOzUEFzz5ZdeFkLoukEtapmmEIIx9tVXX/35z38eOmzY4MGDJ06cuHDhwosXLwohLNNizKehzMzM6OjogPkqyE8MNFLPnj3PnDkD6gkPDz9+/AS80JxzCAINGzbs4sWL8LMMJDpVCI2UlJTEbZtRSim1GbMsSwixffv23r17B3/0iBEjSktLbdumlgVN/vbbb8P1pe0ZMmQIpdQyLUp96vn++0NDhgwJvlpsbOyCBQvAcFLqC0QtXboUjdBNV0+PHj1OnTr16JRHofHcbvexY8dAQILzlJQUaIDRY8acP38+JSVFNol0VmR7Jycnc87Bf4L23rdvX1hYGIQTNU2DGWeapnk8HkLIlClTOOcQsRRCpKenO0Xpcrn27NkDdwJa3LdvX3R0NNy582pycPe3v/1NcGFZYNYsy7KgI0Nn6Gapp0uXLtlZ2Y8++ih0T/D/48eOQXdg2za87iEhIYSQcePGFRQU/J+RI50aco7y+vXrxzlnlELHxBgbNmwYXDOg34ReT1GUo0ePCiGgO7t06VJU2yhQG5go6OMsy+K2ffHixfj4eLgZzQ9EokFDXq+XEPLFF1+A5sCqffrppyigm6Werl27ZmVlT35ksnRuCCEej/fE8eM+CyQEuD7yLf/tb3+7Zs2adu3aBYyVai2QzRn1uT6HDx+ReYbgERacsnjxYiGEoRvc5jU1NXckJhJCQAqL3l8E2rJMSwgxZcqUpny1yMjIS5cucc7hrPz8/NatW5PmlJjTbgH12Lbdo0ePLVu2zJnz+pq1a5zze3zhQofTDT9QSl0u17Zt27Zt26ZpWv2hXoX457IKQsjBgwcg0thQHsO27QsXLkBckXM7NDQ0PCKCEMIY83g8KfemwA1obq26qopSOmrUKEVRAiKEkDxRCOFCqKpqmmZ2dnZ8XLwgxGZ2h/j4pKSkPXv2wMehgH4a9XTp0mXbtm1z585dvnw5zO9xzAir1Y/wSwH+b9s2RHgbnItYO5teEEJKSkqCW1oGmuGacCln9gM+KDY2NqFzZ0KIqiicc29IyPr165v4HSH15nK5GKNezdu9e/c9e/agBfrJ1NO1a9fU1NS5c+d+/vnnMFe1TuTXrx9FUYRtQybL2TaNxwgclyFNO7LW7hHHxLTIyEiv1yu4IH7NUUp92V+/VhWiCCIUogjFP4GEEKIoqqIIoiiCwwVh7WwzCue2aPV07tx529Ztb775JqinXqsughu2UYKSl0q9s1kDRCOtkc84EUJErUBVVRV15zS6VJf8p/yABj6JqIQQoaqEK4oCHlXzQW256unUqdOOHTveevutJUuWgO2RPZRTAb5XnAvVpYaFXd/rC+symp4KdxoVJxUVV6llqapKhE9YXHCfzhwdK0S4iRC1S4iEEBxC3xy64IqKCrRAP43t+fbbb996q1Y9dZpQDqmkI60QIYRFretQj6pAuh6uxQUP+AjR8ExF0BH4QKqqFheXXMjPj2zThgvu1tx6dc2DD44vKipyLmGTMgrInTlfBs55bm6udLZQQDeong4dOqSmpr777ruffvpp8HquOr6t7MMUxdmnBBxf/yhM1BohsGENOj11fy+UOv90u92maR44cOCOO+6A4HJERKuOHTru2LHjFoihaC1OPfHx8bt27Vq4cOHixYsbUk8DXpBopN+p7/eOtalBZwecVafzEnWcdPjT+vXrn3rqKbBJnPO5c+du+2ZbUVGR1+sNNifwLRhjw4cPDw8Ph8VJjLH9+/dXV1cLXCN7w9HCTp06nTx5csaMGaThSivOfJbX6z1x4gRkv23GBg4cSJqQTqobiWaGbgghXnvtNeIPKwd/ItzM7NmzhRCGrjNKuW0PGDCA+NNhbrf70KFDvlSG6UurtWrVCg6AMDREtOX3euWVVwJS9D179iTNLB2mtiDbExcXl5qa+uGHH37yySf1rERuwK74bJIgiqpC21xfEEWpY3zqffsDP8vvwDhzI5RSkBd4V5ZljRo1KjU1dcCAAb4pR7YNIR/GWExMzMcff/zGG29AEkyvqSGELF26NDs7u7nNTtRainrat2+/a9eujz76aNGiRU1RT+3SHMfa+OvNIsEYTDS5jptDXnVOgkWPO3funDdv3uzZsw3DcGuaZVmDBw/eu2fPvzZu3LRpU3Z2jmka8fHxo0ePfvjhhxMSEiilqqoyxkLDwrKysl6c/WKD7hrSeG8SGxt78uSpWbNmNdRzOdNSTmPg9XpPnjzp78Ls6+3CYLIpdGF///vfG+k3nV2YruuMMs45dGGQZ5ULd1Z9ucqXFLMsy7Js2/bNavXPnZUTyqj/N5cvN98JZc3aAkGqqFOnTt98880nn3zyzjsLG7c99b6gsPiBc7uOXWmaOYEzueBNXGHDJYILWzhPkdGpqdOmVlZVghsHaVohhEIU1eXSNI1alAuuKAoRQhHC6/VmZWVNmDDh2LFjYImb3RvenNVDCAkPj3hr3lufffZZ4+qRL27wRdpEtnG5XF5viNvtBqe1iT0SOLYejzs0NFRV1dDQ0GueAkeGhYXBhCFZZcZ5e0KIp59+eurUqTk5OV6v1+PxeD0eVVW4zRhjRBFut9vj8Xi8XqIon3zyybBhw5qtepq1BYLHbVnmjKdnVFZWgjfQWPSlvnE1pfT/Pv9cTLtYxphH0zIzM8m1UmDy3KKion379oWFhlFGNU07cuRIo2N+QQg5efJkRkYGpVTT3JWVFRcvXnQ6ZD5joyiqqn755Zdff/31U089NXHixMTERJ+yCQGzdOH8hbRdaZ9//vn+/fuJP9XfTN/zluIJBbS6UzQtwrUMLmEuNdGlS5fExMSYmBhFUaqqqk6fPp2TkwN53+a/sLAFCMiZNLiBR+lcGgEe63X1oXVKvVxPoft67WLAwY2YFijP2PzXE7awihPOmctOz7RFD27lLMdgh6kFtEhLecTQizX0RoK7Wm+VAuTXKyDFX5tXyiIkJCQmJiYuLi40NFQIcfXq1cuXL5eUlMgDWorlRwHddJxuZp8+fX73u98NHTosKalvTExM69atweSYhlFRUXE+P//QwYPffPPN9u3boZwUFGFpidbomp4T0qSHKHMO48eP//bbbyEFXVuKgDFYaiPDuEBe3tl58+YlJCTIjg8f5q8O2er33ntvWloaKIPbHCoQwAopwzBM+M8PZAbg4KKiotmzZ8PiL1xC9WtUj9vt/uc//2kz27emzjQti8oFnfUUNmAM1ltR6ltWLITYvXs3rEFuiRpyFs9r5nZUaVZPDWYbrly5cuTIkbBfjqqq3LY9/pnkxUXF2TnZV65cKS8v93g8UVFRXbt27datGzxlallQ8c7mttfjLSsrmzJlSmpq6jWz90iLB+xE9+7dIXlu6AbUIYCp8mVlZStWrrj//vtjY2MDToyIiOjfv/9rr70GE8eg6I4salFTU3Pfffe1IDsETvTLL7+8YcOGVV+u2rBhw5NPPon+XJN6ro4dO2ZmZoJ6ZC0VSumCBQu6du0acHyweQ8LC5sxY8aFCxd8xXUYg/Xw1dXVQ4cOJYSorhbTBvAWAZs3b0Zn7trBntCwsD1798JEGameo0ePQj0D6RYEv4hwupym07Fjx/X/b70QwjJNSqlhGLCSAUxXS3mP09PTGWOVlZWMsTVr1qCArt15vfvOu77ZxH71fLNtG1Q/0TStKQ0vJyYTQhYuXCjfYG7bQoiNGzdCxYUWUYL5wIED0P8KIdatX4cCuoZ6xo0bJ/sdUA/sgUKuZ49SUIas4bVgwYKy0tKL+RcvXbp06dKlwsJCGJQ1ZyMkxX3o4KFaAa1DATXq/WiaBmUMTdOklsk5z8zMbN++/XU9tYD6LPBzdHR0m6goKKPZunXr5m97agV0qMUISPtlzY9t2+PHj7978GBKKSwXt237qaeeKiwsvK45eM7Yv5z7UVpaegPeGKmb6g9cKO1Q6jUzbgE1hEjD6V55ZEN/lUtUm1ui/pcUEDyImX+aSQgRXNjE9ng9n3/++d69e//7yE3wLgWNPHe5S0G9koWyDQ21X72tLi9Y75+CrxPwT99tiFrNBe9J9WsXEKTZe/bsOeSeIZxz1aWqimoYxttvvx1cdum/EWhTrA40WKuIVnfceUdCQkJMTAznvKCgIC8v79ixYyBlsIixsbFhYWFw/MWLF+u1KNJ2er3exMTE6OjoVq1aUUpLS0uzs7OLi4tJULoXOlk54RVKcID+IyIi4uPjPR4PhFWvXLnS3Oor/JLu8/Tpj8t8BfjOP6efKz8oOTl58YeLc3NyA5IklNLD3x9+4YUX2rRpQwjp1KlTXl7e1fLy4qLi8vLy+++/P9g7gWv27Nlz/vz5J0+eDEj3FhQUrF69euiQIc4eMyIi4sjhIxUVFSUlJRBkN03TZjajFAqcFxUVlZaUlhQXV1RU7Nr1nxtZHnmrCuizzz6D2A8sgJo1a5ZzNP4z3EB0dPSHH34I1cFBMf50reGsAp6bmztx4sT4+Hi4T9jb4LHHHiP+DaDkGJAQ8txzz5WXl8s9DOCCsI2BnE0wf/58OWCMiYm5cuWK3LZHcGH7q5szyqQEuc2FEBfOX4A88a9dQPDQ9+3bB0E/xqht21B3F5r2pj4gaLnbb7/9+PHjkI6F3L5PN5RRSk3TMg3D8ldIFUIsX768pKTEtm1d1znnUCgTlr7La74waxZIwTAM3TDkyi/f0kHdgCyNEGLJZ0vgm8a0a3f58mVYWAjGWJY2ZwzuxDfjgDGWk52NAqpdNpqdlSWEME1LcF5dVQ1TeW52FybVk5+fL/NuzpZ2wjmHJaSMUpCaDFZBPWGwQCCFfv36McbgeFCJEKKwsDA3N/fChfNwBdAE2LzJkycTQmKio4uKigI+lfkJuJ/s7GyoYNxMBPRLjsJg9R34u0RRampqTNMkN3k+Hjz31q1br1u3rmPHjqZpujQXIcTj8Zw+fXr58uUHDhyorKxUXWp8XNzYseMef/zx0NBQallEUWGxuhwfBWzDQwh5bNo02JHepbo0Tdu7d+/cuXOPHDkCcwe6d+8+derU5557jlHGbZtSOvOZZ9auXVtaVjZ27Njo6Gg5Bly8eHHv3r0t0/J6vbt2pf3v/77mdruh1GZhYaFlWeRXPmvRv+o0PC8vTxZxLioqgozVz9B5vffue768G2VgKubMmeNc3Sfp16+frDAPVesZZZZhylrPchNMQsiuXbs454auQzgUXO8AnHtGCSF69eoVfMz+/fuFEDU11UKIVatWNeem/CUtEKWUUUp8FVRERHgEbCRw8xYKQuzg9ttvf/qZp21mu1QXF1zTtJkzZ3700UegBllzDv6fkZExbty4DRs2jB071rKoS1Vr60eTOkvGFEUJCwtTFIVzoShKxg8/lJeXw9a+cE349Llz5yqKEuL1CkKqq6vLy8uJP2OjKIrggijEX0nTV+AMEslgn3DJgNOJJvLlppQKzkePHv3Thu0DAsFw5TfffBO2cwPL98GiRdBOwVXo5fY/bdu2zcnJtW1uWRZlPofpkYcfCfCB0namgfvMGCsrKxs5cmTAuK/xoljybuskU5t3KuMXyyyqqioEOX36NIT8bNsminL33Xf/5F2Yc6mobdter/eBBx6At9utaaUlpW/84x+NLDpjjLnd7rKysjlzXldVRQihiAZ7xj1798i641FRUVu//nrZsmW///3vExISwIRATBJqKkBhMueIQcajcYvxpoZhnnzySWcgMS0tjRCiKupNkiwhJDEx0TRNmKUvhFi2bJlzKF6vSQDLBNtWCCHkhk6PPBJogbp161ZaUgreFbUsmNYNtXl//PHHL5Z9Me2xaZ07d5ZPQHHYPKe9/P777zEb36Tm7NWrl67rtm3DnlymYSYnJzuX9fzkkh01apR/w0BDCDFz5kzopxoqHO6suLh582a5T6UUkHRf4JgHHngAFiHBtpW6rsNWZdJrLisrW7FiBewbFNxpqqricKKxC2sY2No9Kytr3959sHk7s5nH63nxxReD86A3YNIhou0ELgJBFCJ8BeALCwtlCLjebXKJ3ABFUQoKCny+c323B3XsNm/ePHr06EOHDnm8Hq/XGxISoiqqZVm6bui6bplWVFTU1KlTd+/e/c9//EMIETDHjXPowlrM7Fv1FzdCiz9aTAhRVMXl0hilkydPHjt2LGPM6W9eb0kNcERYEEQmuv3XjIiIIM4tCuo63c7iDUKIyMhIOWas18cCDaWnpw8ZMuTBBx9cu3ZtwaVLmlvzer2hoSGhoaFutwb9tW3bL7388ltvvQ0lfIO+RYNfDYfxtcCz27hx48EDBwbdfTe1LEIUhSiLFy8eOnTo5cuXb6AsF7zTnPOwsLBp06bJYTkhZPv27WfOnLl69SqktZnNIB59zeYBZbjd7jvvuNOnTv+HOU0U5LaEEF6vl1K6adOmTZs2tW3bNvGOxKS+Sf37909MTOzXr19ISAhjjAhiWdasWc9v2bI5LS0NkvNS+pzXs8MHrndu0C9xTmm1/N40bEvjtENNeQWlr7By5cqAJADECNq1a1dQUCD3Fcz4ISNgG7ngQTVUGBo+fDj4asyf94BtWZ3J1Dqvpr/EnZM777xz6dKlkLWFG/j444+DHSmYollTjU50kzX03nvvBSzo2bVrV4cOHeCAgC0pG+oQ4VIRERGgHtjdvbqqWgixYMEC6QCtXr0aojXUokKIaY9NI/4K4sFxILnkY+vWrUII0zRgC3ohxKRJk2QAiRDSv3//KVOmPDT+ocmTJ8NaR7kHNESA5Ih9546dcHtCiO+++y7AmyaEHDp4EEdh1+HtqqoaEhICQw/nsp7s7Oxx48ZJfdQb64MGlm0zePBgGAPD8kJ4yw8ePBgWFqaqKggIDJ5lWlD7t+BywW233SZjvgFXhpabNWsWjN2YI5kKFkgeI1fyCyH+/e9/g17lBUFJEGqHnTHBwBw4cEAKV61PQLA1HQro2t50fHy8XJYqG0kIsWLFirvuuuuaF0lMTPz444/hLJ96dEMIkZ2T40zyg1XYuXOnfwNlKoQ4e/Ys1HSW9+O0dq+++iqEf2DrXbmLKghIxpeXLVtGKa2urjYN0zTNB8ePr7fz7dChw9mz5zjnMCdE6sMZL3B2YevXoYCarKGEhITDhw+DAmCna8h0Ukq3b98+64VZ99xzT3x8fGhoqNvtDg0NjYuLGzz4nlmzZm3evFmvqRFC2My2LItaPg8jIyMDrIs0UfBDnz59SktLYTd42LmioqJi/vz5SUlJ0uuKjIx88MEHt2/f7t+/3bd3c7AFglPGjx/vX1tCbduuqal5/fXXe/fuDZ2jy+Xq3LnzjBkzTp8+7fSBnnjiCRnJlAJKBwFhF3YDGoqOjt64caOckwXbsDunxRQXF2dmZp44fuL06dPOaTTctqHxDN2AuM7WrVvbtWsX/PThn1OmTIGhvmmYlmXBKYZh/Pjj0T27d6fvSz979ixcGTo7qA3iFJAMJMqs2b596bWV6m1bCFFdXX38+LHD3x8+evRoaWmpb96jRQ1dF0IcO3YM8q+N5MLQAl23hgghzz77bFlZGczvNB1lgWAuaZ1iU5Q6Sgf5er0rV648//zzAdd09ibQHlOnToVGMvwETGG2TMswDOgKhRCnTp2yLAqaE0LAFuNgfuBT7rzzztLSMuiF4ZZhHqrEMAxD18H2FBUVJSUnOe9Q9nTOVMbadWtRQNfnU8Nz7NGjxwcffACThX0zA01fPFevqdH1Gr1G12t0X2kpf66gtLT0g0Uf9OrV0zkqbmT0N2jQIJgRAJOOTcOsqdGrq2tqqmsM3TdMg2KMTz/zzIQJEzjnkKFwTml1KrV//wE/HDniK1xk26Zp6rpeU1MTkNNIT09PTk4mDUy/PHjgIJSFsG0bLdCNj+1BRq+88kp6enpVVZVomKqqqvR96X/9619lHQ8ZWWlk8A+f4nK5nnjiie++2x1QSM83nT4vd8GCBbAs+r777nP+acKECQGRKrhgeHj4X/7yl4yMDMMwg+9z9+7d//M/M5x2KxjowkBtq1evbs4CUpqhBZIBZZiAIZV0++23/+Y3v4mPi2/VqpXLpVJKq2tqzp8/f+TIkaysrLy8PCkd+aKTa01Pc9bA79mzZ9++fXvfdlubqChYiXH8+PHjx49XVlbCZT0eT3JystwBIyMjo7q6OliUcM+apvXq1atHjx7du3WLjGxTUlqSnZ2dm5ubk5MT/NHOry+E6NO7T2z7WNu2NU3LycnJz8/HjZ5u3Ctq+iqfJtbxCG4zZzX7eg3VdV32miuTGv+4FuZytCAlOVePO7eUk07ST/UR8E/4oIC1p86upPFKwgEDq9q9vZtwn85AFFZPRxAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAE+Rn4/1OVYGOYgLMIAAAAAElFTkSuQmCC" alt="THE CAST" />
+      <div>
+        <h1>THECAST<span>-AI</span></h1>
+        <p>어느 DeepSeek Harness에 연결할까요?</p>
+      </div>
+    </header>
+
+    <div class="error" id="errorBox">
+      <h2>연결에 실패했습니다</h2>
+      <pre id="errorText"></pre>
+    </div>
+
+    <div class="list-head">
+      <h2>연결</h2>
+      <button class="ghost" id="addBtn">＋ 새 연결</button>
+    </div>
+    <div class="cards" id="cards"></div>
+
+    <label class="auto">
+      <input type="checkbox" id="autoConnect" />
+      시작할 때 마지막 연결로 자동 접속
+    </label>
+
+    <div class="foot">
+      <span>THECAST-AI · LOCAL &amp; REMOTE</span>
+      <span id="versionLabel"></span>
+    </div>
+  </div>
+
+  <div class="overlay" id="overlay">
+    <div class="box">
+      <div class="spinner"></div>
+      <p id="overlayText">연결하는 중…</p>
+      <button class="ghost" id="cancelBtn">취소하고 목록으로</button>
+    </div>
+  </div>
+
+  <div class="modal" id="modal">
+    <form class="sheet" id="connForm">
+      <h3 id="modalTitle">새 연결</h3>
+
+      <div class="field">
+        <label for="fName">이름</label>
+        <input type="text" id="fName" placeholder="예: 이 리눅스 장비" maxlength="80" required />
+      </div>
+
+      <div class="field">
+        <label for="fKind">유형</label>
+        <select id="fKind">
+          <option value="local">로컬 dsh web (이 컴퓨터)</option>
+          <option value="remote">원격 서버 (URL)</option>
+        </select>
+      </div>
+
+      <div id="localFields">
+        <div class="row">
+          <div class="field">
+            <label for="fHost">호스트</label>
+            <input type="text" id="fHost" placeholder="127.0.0.1" />
+          </div>
+          <div class="field" style="flex: 0 0 130px">
+            <label for="fPort">포트</label>
+            <input type="number" id="fPort" min="1" max="65535" placeholder="3080" />
+          </div>
+        </div>
+        <label class="check"><input type="checkbox" id="fAutoStart" /> 서버가 없으면 자동으로 dsh web 실행</label>
+        <details class="advanced">
+          <summary>고급 (dsh 경로 · 작업 폴더)</summary>
+          <div class="field">
+            <label for="fDshBin">dsh 실행 파일 (비우면 자동 탐색)</label>
+            <input type="text" id="fDshBin" placeholder="/usr/local/bin/dsh" />
+          </div>
+          <div class="field">
+            <label for="fWorkspace">작업 폴더 (비우면 홈)</label>
+            <input type="text" id="fWorkspace" placeholder="/home/user/project" />
+          </div>
+        </details>
+      </div>
+
+      <div id="remoteFields" style="display:none">
+        <div class="field">
+          <label for="fUrl">서버 URL</label>
+          <input type="text" id="fUrl" placeholder="https://dsh.example.com" />
+        </div>
+        <p class="hint">원격 DSH는 해당 서버의 로그인 절차를 그대로 따릅니다. 접속 키가 필요하면 URL에 함께 넣으세요.</p>
+      </div>
+
+      <div class="sheet-actions">
+        <button type="button" id="modalCancel">취소</button>
+        <button type="submit" class="primary" id="modalSave">저장하고 연결</button>
+      </div>
+    </form>
+  </div>
+
+<script>
+  var api = window.thecast || {};
+  var state = { connections: [], lastUsedId: '', autoConnect: true };
+  var editingId = null;
+
+  var cards = document.getElementById('cards');
+  var overlay = document.getElementById('overlay');
+  var overlayText = document.getElementById('overlayText');
+  var errorBox = document.getElementById('errorBox');
+  var errorText = document.getElementById('errorText');
+  var modal = document.getElementById('modal');
+  var form = document.getElementById('connForm');
+  var kindSelect = document.getElementById('fKind');
+  var localFields = document.getElementById('localFields');
+  var remoteFields = document.getElementById('remoteFields');
+  var autoConnectInput = document.getElementById('autoConnect');
+
+  var ICONS = {
+    local: '<svg viewBox="0 0 24 24" fill="none" stroke="#2dd4bf" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="12.5" rx="2.2"/><path d="M8.5 20.5h7M12 16.5v4"/></svg>',
+    remote: '<svg viewBox="0 0 24 24" fill="none" stroke="#a5b4fc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18.5a4.5 4.5 0 0 1-.4-9 6 6 0 0 1 11.6 1.6A3.9 3.9 0 0 1 17.5 18.5z"/><path d="M12 13v7M9.5 17.5 12 20l2.5-2.5"/></svg>',
+    edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13.5 5.5 18.5 10.5"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h16M9 6.5V4.5h6v2M7 6.5 8 20h8l1-13.5"/></svg>'
+  };
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+
+  function addressOf(conn) {
+    if (conn.kind === 'remote') return conn.url || 'URL 없음';
+    return conn.host + ':' + conn.port + (conn.autoStart ? '  ·  자동 실행' : '');
+  }
+
+  function render() {
+    cards.textContent = '';
+    state.connections.forEach(function (conn) {
+      var card = el('div', 'card');
+      card.setAttribute('data-id', conn.id);
+
+      var glyph = el('div', 'glyph' + (conn.kind === 'remote' ? ' remote' : ''));
+      glyph.innerHTML = conn.kind === 'remote' ? ICONS.remote : ICONS.local;
+
+      var meta = el('div', 'meta');
+      var name = el('div', 'name', conn.name);
+      if (conn.id === state.lastUsedId) {
+        var badge = el('span', 'badge', '최근');
+        name.appendChild(badge);
+      }
+      var addr = el('div', 'addr', addressOf(conn));
+      meta.appendChild(name);
+      meta.appendChild(addr);
+
+      var actions = el('div', 'actions');
+      var connectBtn = el('button', 'primary', '연결');
+      connectBtn.addEventListener('click', function () { connect(conn.id); });
+      var editBtn = el('button', 'ghost icon');
+      editBtn.innerHTML = ICONS.edit;
+      editBtn.title = '편집';
+      editBtn.setAttribute('aria-label', '편집');
+      editBtn.addEventListener('click', function () { openModal(conn); });
+      var delBtn = el('button', 'ghost icon');
+      delBtn.innerHTML = ICONS.trash;
+      delBtn.title = '삭제';
+      delBtn.setAttribute('aria-label', '삭제');
+      delBtn.disabled = state.connections.length <= 1;
+      delBtn.addEventListener('click', function () { remove(conn.id, conn.name); });
+
+      actions.appendChild(connectBtn);
+      actions.appendChild(editBtn);
+      actions.appendChild(delBtn);
+
+      card.appendChild(glyph);
+      card.appendChild(meta);
+      card.appendChild(actions);
+      cards.appendChild(card);
+    });
+
+    autoConnectInput.checked = state.autoConnect !== false;
+    document.getElementById('versionLabel').textContent = state.app ? 'v' + state.app.version : '';
+  }
+
+  function showOverlay(message) {
+    overlayText.textContent = message || '연결하는 중…';
+    overlay.classList.add('visible');
+  }
+
+  function hideOverlay() { overlay.classList.remove('visible'); }
+
+  function showError(message) {
+    hideOverlay();
+    errorText.textContent = message;
+    errorBox.classList.add('visible');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function connect(id) {
+    errorBox.classList.remove('visible');
+    var conn = state.connections.filter(function (item) { return item.id === id; })[0];
+    showOverlay(conn && conn.kind === 'remote' ? '원격 서버에 연결하는 중…' : '연결하는 중…');
+    if (api.connect) api.connect(id);
+  }
+
+  function remove(id, name) {
+    if (!window.confirm('"' + name + '" 연결을 삭제할까요?')) return;
+    if (api.remove) api.remove(id).then(applyState).catch(function (err) { showError(err.message); });
+  }
+
+  function applyState(next) {
+    if (!next) return;
+    state = next;
+    render();
+  }
+
+  function refresh() {
+    if (!api.getState) return;
+    api.getState().then(applyState).catch(function (err) { showError(err.message); });
+  }
+
+  function openModal(conn) {
+    editingId = conn ? conn.id : null;
+    document.getElementById('modalTitle').textContent = conn ? '연결 편집' : '새 연결';
+    document.getElementById('fName').value = conn ? conn.name : '';
+    kindSelect.value = conn ? conn.kind : 'local';
+    document.getElementById('fHost').value = conn && conn.host ? conn.host : '127.0.0.1';
+    document.getElementById('fPort').value = conn && conn.port ? conn.port : 3080;
+    document.getElementById('fAutoStart').checked = conn ? conn.autoStart !== false : true;
+    document.getElementById('fDshBin').value = conn && conn.dshBin ? conn.dshBin : '';
+    document.getElementById('fWorkspace').value = conn && conn.workspace ? conn.workspace : '';
+    document.getElementById('fUrl').value = conn && conn.url ? conn.url : '';
+    syncKind();
+    modal.classList.add('visible');
+    document.getElementById('fName').focus();
+  }
+
+  function closeModal() {
+    modal.classList.remove('visible');
+    editingId = null;
+  }
+
+  function syncKind() {
+    var remote = kindSelect.value === 'remote';
+    localFields.style.display = remote ? 'none' : '';
+    remoteFields.style.display = remote ? '' : 'none';
+  }
+
+  kindSelect.addEventListener('change', syncKind);
+  document.getElementById('addBtn').addEventListener('click', function () { openModal(null); });
+  document.getElementById('modalCancel').addEventListener('click', closeModal);
+  document.getElementById('cancelBtn').addEventListener('click', function () {
+    hideOverlay();
+    if (api.showPicker) api.showPicker();
+  });
+  modal.addEventListener('click', function (event) { if (event.target === modal) closeModal(); });
+  document.addEventListener('keydown', function (event) { if (event.key === 'Escape') closeModal(); });
+
+  autoConnectInput.addEventListener('change', function () {
+    if (api.setAutoConnect) api.setAutoConnect(autoConnectInput.checked).then(applyState).catch(function (err) { showError(err.message); });
+  });
+
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    var kind = kindSelect.value;
+    var payload = {
+      id: editingId || undefined,
+      name: document.getElementById('fName').value.trim(),
+      kind: kind
+    };
+    if (kind === 'remote') {
+      payload.url = document.getElementById('fUrl').value.trim();
+      if (!/^https?:\/\//i.test(payload.url)) return showError('원격 서버 URL 은 http:// 또는 https:// 로 시작해야 합니다.');
+    } else {
+      payload.host = document.getElementById('fHost').value.trim() || '127.0.0.1';
+      payload.port = Number(document.getElementById('fPort').value) || 3080;
+      payload.autoStart = document.getElementById('fAutoStart').checked;
+      payload.dshBin = document.getElementById('fDshBin').value.trim();
+      payload.workspace = document.getElementById('fWorkspace').value.trim();
+      payload.trustedHosts = [];
+      payload.extraArgs = [];
+      if (payload.port < 1 || payload.port > 65535) return showError('포트는 1~65535 사이여야 합니다.');
+    }
+    if (!payload.name) return showError('연결 이름을 입력하세요.');
+
+    if (!api.save) return;
+    api.save(payload).then(function (result) {
+      var nextState = result && result.state ? result.state : result;
+      applyState(nextState);
+      closeModal();
+      showOverlay('연결하는 중…');
+      if (api.connect) api.connect(result && result.savedId ? result.savedId : payload.id);
+    }).catch(function (err) { showError(err.message); });
+  });
+
+  if (api.onProgress) api.onProgress(function (message) { showOverlay(message); });
+  if (api.onError) api.onError(function (message) { showError(message); });
+
+  refresh();
+</script>
+</body>
+</html>
