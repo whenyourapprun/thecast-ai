@@ -7,22 +7,22 @@
 <style>
   :root {
     color-scheme: dark;
-    --bg: #0b0e14;
-    --panel: #131822;
-    --panel-hover: #171d29;
-    --line: rgba(148, 163, 184, .14);
-    --text: #e7ecf5;
-    --muted: #8b97ad;
-    --teal: #2dd4bf;
-    --violet: #818cf8;
-    --danger: #f87171;
+    --bg: #282a36;
+    --panel: #21222c;
+    --panel-hover: #44475a;
+    --line: rgba(98, 114, 164, .38);
+    --text: #f8f8f2;
+    --muted: #6272a4;
+    --teal: #bd93f9;
+    --violet: #ff79c6;
+    --danger: #ff5555;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body {
     font: 15px/1.55 -apple-system, "Pretendard", "Noto Sans KR", "Segoe UI", system-ui, sans-serif;
     background:
-      radial-gradient(1100px 620px at 50% -12%, #16233a 0%, #0b0e14 58%, #080a0f 100%);
+      radial-gradient(1100px 620px at 50% -12%, #3a3d52 0%, #282a36 58%, #21222c 100%);
     color: var(--text);
     overflow-y: auto;
   }
@@ -44,15 +44,15 @@
     border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px;
     transition: border-color .15s ease, background .15s ease, transform .15s ease;
   }
-  .card:hover { border-color: rgba(45, 212, 191, .32); background: linear-gradient(180deg, #19202c, #141a25); }
-  .card .glyph { width: 44px; height: 44px; flex: 0 0 auto; border-radius: 12px; display: grid; place-items: center; background: rgba(45, 212, 191, .08); border: 1px solid rgba(45, 212, 191, .18); }
-  .card .glyph.remote { background: rgba(129, 140, 248, .10); border-color: rgba(129, 140, 248, .22); }
+  .card:hover { border-color: rgba(189, 147, 249, .45); background: linear-gradient(180deg, #2c2e3e, #21222c); }
+  .card .glyph { width: 44px; height: 44px; flex: 0 0 auto; border-radius: 12px; display: grid; place-items: center; background: rgba(189, 147, 249, .10); border: 1px solid rgba(189, 147, 249, .22); }
+  .card .glyph.remote { background: rgba(255, 121, 198, .10); border-color: rgba(255, 121, 198, .22); }
   .card .glyph svg { width: 22px; height: 22px; }
   .card .meta { flex: 1 1 auto; min-width: 0; }
   .card .name { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 15.5px; }
   .card .addr { color: var(--muted); font-size: 12.5px; font-family: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .badge { font-size: 10.5px; letter-spacing: .1em; padding: 2px 7px; border-radius: 999px; color: #a7f3ea; border: 1px solid rgba(45, 212, 191, .35); background: rgba(45, 212, 191, .1); text-transform: uppercase; }
-  .badge.remote { color: #c7d2fe; border-color: rgba(129, 140, 248, .35); background: rgba(129, 140, 248, .1); }
+  .badge { font-size: 10.5px; letter-spacing: .1em; padding: 2px 7px; border-radius: 999px; color: #f8f8f2; border: 1px solid rgba(189, 147, 249, .45); background: rgba(189, 147, 249, .14); text-transform: uppercase; }
+  .badge.remote { color: #ffd7f0; border-color: rgba(255, 121, 198, .35); background: rgba(255, 121, 198, .1); }
   .card .actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
 
   button {
@@ -62,7 +62,7 @@
   }
   button:hover { filter: brightness(1.18); }
   button:disabled { opacity: .5; cursor: default; }
-  button.primary { border-color: rgba(45, 212, 191, .5); background: rgba(45, 212, 191, .14); color: #a7f3ea; font-weight: 600; }
+  button.primary { border-color: rgba(189, 147, 249, .6); background: rgba(189, 147, 249, .18); color: #f8f8f2; font-weight: 600; }
   button.ghost { padding: 7px 10px; color: var(--muted); }
   button.ghost:hover { color: var(--text); }
   button.icon { padding: 7px 9px; display: inline-grid; place-items: center; }
@@ -102,7 +102,7 @@
     font: inherit; font-size: 13.5px; color: var(--text); background: #0d1118;
     border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; width: 100%;
   }
-  .field input:focus, .field select:focus { outline: none; border-color: rgba(45, 212, 191, .55); }
+  .field input:focus, .field select:focus { outline: none; border-color: rgba(189, 147, 249, .6); }
   .row { display: flex; gap: 12px; }
   .row > .field { flex: 1; }
   .check { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; margin: 2px 0 16px; }
@@ -229,8 +229,8 @@
   var autoConnectInput = document.getElementById('autoConnect');
 
   var ICONS = {
-    local: '<svg viewBox="0 0 24 24" fill="none" stroke="#2dd4bf" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="12.5" rx="2.2"/><path d="M8.5 20.5h7M12 16.5v4"/></svg>',
-    remote: '<svg viewBox="0 0 24 24" fill="none" stroke="#a5b4fc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18.5a4.5 4.5 0 0 1-.4-9 6 6 0 0 1 11.6 1.6A3.9 3.9 0 0 1 17.5 18.5z"/><path d="M12 13v7M9.5 17.5 12 20l2.5-2.5"/></svg>',
+    local: '<svg viewBox="0 0 24 24" fill="none" stroke="#bd93f9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="12.5" rx="2.2"/><path d="M8.5 20.5h7M12 16.5v4"/></svg>',
+    remote: '<svg viewBox="0 0 24 24" fill="none" stroke="#ff79c6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18.5a4.5 4.5 0 0 1-.4-9 6 6 0 0 1 11.6 1.6A3.9 3.9 0 0 1 17.5 18.5z"/><path d="M12 13v7M9.5 17.5 12 20l2.5-2.5"/></svg>',
     edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13.5 5.5 18.5 10.5"/></svg>',
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h16M9 6.5V4.5h6v2M7 6.5 8 20h8l1-13.5"/></svg>'
   };

@@ -123,6 +123,7 @@ function store() {
       version: 1,
       seeded: saved.seeded === true,
       autoConnect: saved.autoConnect !== false,
+      theme: saved.theme || 'dracula',
       lastUsedId: saved.lastUsedId || saved.items[0].id,
       items: saved.items.map(normalizeConnection)
     };
@@ -153,7 +154,7 @@ function store() {
     lastUsedId = remote.id;
   }
 
-  storeCache = { version: 1, seeded: true, autoConnect: legacy.autoStart !== false, lastUsedId, items };
+  storeCache = { version: 1, seeded: true, autoConnect: legacy.autoStart !== false, theme: 'dracula', lastUsedId, items };
   persistStore();
   return storeCache;
 }
@@ -218,6 +219,20 @@ async function applyConnectionBadge() {
     await mainWindow.webContents.executeJavaScript('(function(){' + body + '})();');
   } catch (err) {
     console.error('[thecast] badge injection failed:', err.message);
+  }
+}
+
+const DRACULA_CSS = "html,body{background:#282a36 !important;}\nbody{color:#f8f8f2 !important;}\n.pI_x6G_frame,.wSkVaW_root,._emptyTabHost_123xe_145{background:#282a36 !important;}\n.pI_x6G_sidebarCol,.hHd-Xa_root{background:#21222c !important;}\n.uV2eYG_card,._bubble_1sgyj_1{background:#44475a !important;}\n._block_kjs70_4,._plain_kjs70_103,._header_1mqf1_10{background:#21222c !important;}\n._bannerWrap_kjs70_24{background:#282a36 !important;}\n.nyYjTG_file{background:#2b2e3f !important;}\n.hHd-Xa_newSession{background:#44475a !important;color:#f8f8f2 !important;}\n.YDXeBa_sessionRow.YDXeBa_selected,.R_Yw7q_frame{background:rgba(189,147,249,.16) !important;}\n::selection{background:#6272a4 !important;color:#f8f8f2 !important;}\na{color:#8be9fd !important;}\n[data-slot='conversation.composer']{background:transparent !important;}\n[data-slot='conversation.input.dock']{background:#21222c !important;border-color:#44475a !important;}\n[data-slot='conversation.composer.bar']{background:#21222c !important;}\n[data-slot='conversation.header']{background:#282a36 !important;}\n[data-slot='sidebar.session.row']:hover{background:rgba(189,147,249,.10) !important;}\n::-webkit-scrollbar-thumb{background:#44475a !important;}\n.uV2eYG_primary{background:#bd93f9 !important;color:#282a36 !important;}\n.wSkVaW_tabLabel{color:#8be9fd !important;}\n[data-slot='conversation.input.model']{color:#bd93f9 !important;}\n[data-slot='conversation.composer.dock']{color:#6272a4 !important;}";
+
+/* Default Dracula palette for the DSH UI. */
+async function applyDraculaTheme() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (!/^https?:/i.test(mainWindow.webContents.getURL())) return;
+  if (store().theme === 'default') return;
+  try {
+    await mainWindow.webContents.insertCSS(DRACULA_CSS);
+  } catch (err) {
+    console.error('[thecast] theme injection failed:', err.message);
   }
 }
 
@@ -538,6 +553,7 @@ function createWindow() {
   });
 
   mainWindow.webContents.on('did-finish-load', () => {
+    applyDraculaTheme();
     applyConnectionBadge();
   });
 
