@@ -16,6 +16,9 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 
+const updater = require('./updater');
+const macControl = require('./control');
+
 const APP_NAME = 'THECAST-AI';
 const IS_WIN = process.platform === 'win32';
 const IS_MAC = process.platform === 'darwin';
@@ -791,7 +794,13 @@ function buildMenu() {
         },
         { label: '서버 재시작', click: () => { stopServer(); setTimeout(() => { connectById(store().lastUsedId).catch((err) => failConnect(err.message)); }, 400); } },
         { type: 'separator' },
-        { label: '서버 로그 열기', click: () => shell.openPath(serverLogPath || path.join(app.getPath('logs'), 'server.log')) }
+        { label: '서버 로그 열기', click: () => shell.openPath(serverLogPath || path.join(app.getPath('logs'), 'server.log')) },
+        { type: 'separator' },
+        { label: 'Mac 제어 서버 시작', click: () => { try { startControl(); showControlInfo(); } catch (err) { dialog.showMessageBox({ type: 'error', message: '제어 서버 시작 실패', detail: err.message }); } } },
+        { label: 'Mac 제어 서버 중지', click: () => { stopControl(); } },
+        { label: 'Mac 제어 LAN 공개 (0.0.0.0)', click: () => { saveControlConfig({ bind: '0.0.0.0' }); macControl.stop(); try { startControl(); showControlInfo(); } catch (err) { dialog.showMessageBox({ type: 'error', message: 'LAN 공개 실패', detail: err.message }); } } },
+        { label: 'Mac 제어 터널 시작', click: async () => { try { const r = await macControl.startTunnel(controlConfig().cloudflared || undefined); dialog.showMessageBox({ type: 'info', message: '터널 준비 완료', detail: r.url }); } catch (err) { dialog.showMessageBox({ type: 'error', message: '터널 시작 실패', detail: err.message }); } } },
+        { label: 'Mac 제어 정보', click: () => { showControlInfo(); } }
       ]
     },
     {
@@ -808,40 +817,11 @@ function buildMenu() {
         },
         { label: 'DeepSeek Harness GitHub', click: () => shell.openExternal('https://github.com/deepseek-ai/deepseek-harness') },
         { type: 'separator' },
-        { label: '업데이트 확인', click: async () => { if (!updater) return dialog.showMessageBox({ type: 'info', message: '업데이트는 설치된 앱에서만 확인할 수 있습니다.' }); try { const r = await updater.checkForUpdates(); if (r && r.updateInfo && r.updateInfo.version === APP_VERSION) return dialog.showMessageBox({ type: 'info', message: '최신 버전입니다.', detail: APP_NAME + ' ' + APP_VERSION }); } catch (err) { dialog.showMessageBox({ type: 'error', message: '업데이트 확인 실패', detail: err.message }); } } }
+        { label: '업데이트 확인', click: () => { updater.check(true).catch(() => {}); } }
       ]
     }
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
-}
-
-/* ------------------------------------------------------------- updater --- */
-let updater = null;
-
-function setupUpdater() {
-  if (!app.isPackaged) return;
-  try {
-    const { autoUpdater } = require('electron-updater');
-    autoUpdater.autoDownload = true;
-    autoUpdater.autoInstallOnAppQuit = true;
-    autoUpdater.on('error', (err) => console.error('[update]', err && err.message));
-    autoUpdater.on('update-downloaded', async (info) => {
-      const { response } = await dialog.showMessageBox({
-        type: 'info',
-        title: '업데이트 준비 완료',
-        message: APP_NAME + ' ' + info.version + ' 준비 완료',
-        detail: '지금 재시작하면 새 버전이 적용됩니다.',
-        buttons: ['지금 재시작', '나중에'],
-        defaultId: 0,
-        cancelId: 1
-      });
-      if (response === 0) autoUpdater.quitAndInstall();
-    });
-    updater = autoUpdater;
-    setTimeout(() => { autoUpdater.checkForUpdates().catch(() => {}); }, 8000);
-  } catch (err) {
-    console.error('[update] setup failed:', err.message);
-  }
 }
 
 /* -------------------------------------------------------------- tabs ------ */
@@ -1010,6 +990,45 @@ function registerTabIpc() {
   });
 }
 
+/* ------------------------------------------------------------- control --- */
+function controlConfig() {
+  const p = prefs();
+  return Object.assign({ enabled: true, port: 9230, bind: '127.0.0.1', token: '', cloudflared: '' }, p.control || {});
+}
+
+function saveControlConfig(patch) {
+  savePrefs({ control: Object.assign(controlConfig(), patch) });
+}
+
+function startControl() {
+  let cfg = controlConfig();
+  if (!cfg.token) {
+    cfg = Object.assign(cfg, { token: crypto.randomBytes(18).toString('hex') });
+    saveControlConfig({ token: cfg.token });
+  }
+  return macControl.start({ token: cfg.token, port: cfg.port, bind: cfg.bind });
+}
+
+function stopControl() { macControl.stop(); }
+
+async function showControlInfo() {
+  const info = macControl.info();
+  const cfg = controlConfig();
+  await dialog.showMessageBox({
+    type: 'info',
+    title: 'Mac 제어',
+    message: info.running ? '제어 서버 실행 중' : '제어 서버 중지됨',
+    detail: [
+      info.running ? ('URL: http://' + info.host + ':' + info.port) : 'URL: -',
+      '토큰: ' + (cfg.token || '-'),
+      '터널: ' + (info.tunnel || '없음'),
+      '',
+      '테스트:',
+      '  curl -H "Authorization: Bearer <토큰>" http://' + (info.host || '127.0.0.1') + ':' + (info.port || 9230) + '/health'
+    ].join('\n')
+  });
+}
+
 /* ---------------------------------------------------------------- ipc ----- */
 
 function registerIpc() {
@@ -1105,7 +1124,8 @@ if (!gotLock) {
     createWindow();
     registerIpc();
     registerTabIpc();
-    setupUpdater();
+    updater.setupUpdater();
+    try { if (controlConfig().enabled) startControl(); } catch (err) { console.error('[control]', err.message); }
 
     const s = store();
     const autoId = s.lastUsedId && s.items.some((item) => item.id === s.lastUsedId) ? s.lastUsedId : s.items[0].id;
