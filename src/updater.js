@@ -76,6 +76,13 @@ function runScript(script) {
   child.unref();
 }
 
+function logUpdate(message) {
+  try {
+    const file = path.join(app.getPath('userData'), 'update.log');
+    fs.appendFileSync(file, '[' + new Date().toISOString() + '] ' + message + chr(10) + chr(92)+'n');
+  } catch { /* ignore */ }
+}
+
 function installMac(zipPath) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'thecast-upd-'));
   execFileSync('ditto', ['-x', '-k', zipPath, work], { stdio: 'ignore' });
@@ -83,19 +90,36 @@ function installMac(zipPath) {
   if (!entry) throw new Error('업데이트 앱을 찾지 못했습니다.');
   const newApp = path.join(work, entry);
   const current = bundlePath();
+
+  try {
+    fs.accessSync(path.dirname(current), fs.constants.W_OK);
+  } catch {
+    throw new Error('앱 폴더에 쓸 수 없습니다: ' + path.dirname(current) + chr(92)+'n' + '앱을 응용 프로그램 폴더로 옮긴 뒤 다시 시도하세요.');
+  }
+
+  const log = path.join(app.getPath('userData'), 'update.log');
   const pid = process.pid;
   const script = [
     '#!/bin/sh',
-    'while kill -0 ' + pid + ' 2>/dev/null; do sleep 1; done',
-    'rm -rf "' + current + '.old"',
-    'mv "' + current + '" "' + current + '.old"',
-    'cp -R "' + newApp + '" "' + current + '"',
-    'xattr -dr com.apple.quarantine "' + current + '" 2>/dev/null',
-    'open "' + current + '"',
-    'rm -rf "' + current + '.old" "' + work + '"',
+    'APP="$1"; NEW="$2"; PID="$3"; WORK="$4"; LOG="$5"; APPOLD="$1.old"; APPNEW="$1.new"',
+    'while kill -0 "$PID" 2>/dev/null; do sleep 1; done',
+    'echo "[$(date)] swap start app=$APP" >> "$LOG"',
+    'rm -rf "$APPNEW"',
+    'if ! cp -R "$NEW" "$APPNEW" 2>>"$LOG"; then echo "[$(date)] copy failed" >> "$LOG"; exit 1; fi',
+    'rm -rf "$APPOLD"',
+    'if ! mv "$APP" "$APPOLD" 2>>"$LOG"; then echo "[$(date)] move old failed" >> "$LOG"; exit 1; fi',
+    'if ! mv "$APPNEW" "$APP" 2>>"$LOG"; then echo "[$(date)] swap failed; restoring" >> "$LOG"; mv "$APPOLD" "$APP"; exit 1; fi',
+    'xattr -dr com.apple.quarantine "$APP" 2>/dev/null',
+    'open "$APP" >>"$LOG" 2>&1',
+    'echo "[$(date)] swap done" >> "$LOG"',
+    'sleep 3',
+    'rm -rf "$APPOLD" "$WORK"',
     ''
-  ].join('\n');
-  runScript(script);
+  ].join(chr(10));
+  const file = path.join(os.tmpdir(), 'thecast-update-' + Date.now() + '.sh');
+  fs.writeFileSync(file, script, { mode: 0o755 });
+  logUpdate('mac install start: ' + current + ' <- ' + newApp);
+  spawn('/bin/sh', [file, current, newApp, String(pid), work, log], { detached: true, stdio: 'ignore' }).unref();
   app.quit();
 }
 
@@ -166,7 +190,15 @@ async function check(interactive) {
     else if (process.platform === 'win32') installWin(dest);
     else installLinux(dest);
   } catch (err) {
-    dialog.showMessageBox({ type: 'error', message: '업데이트 실패', detail: err.message });
+    logUpdate('update failed: ' + err.message);
+    dialog.showMessageBox({
+      type: 'error',
+      message: '업데이트 실패',
+      detail: err.message + chr(92) + 'n' + chr(92) + 'n' + '다운로드 페이지에서 새 버전을 직접 설치할 수 있습니다.',
+      buttons: ['확인', '다운로드 페이지 열기'],
+      defaultId: 0,
+      cancelId: 0
+    });
   }
 }
 

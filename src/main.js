@@ -131,6 +131,12 @@ function store() {
       lastUsedId: saved.lastUsedId || saved.items[0].id,
       items: saved.items.map(normalizeConnection)
     };
+    for (const item of storeCache.items) {
+      if (/THECAST\s*AI.*DSH/i.test(item.name) || /DSH\s*UI/i.test(item.name)) {
+        item.name = 'LLM';
+      }
+    }
+
     if (!storeCache.seeded) {
       for (const seed of REMOTE_SEEDS) {
         const exists = storeCache.items.some((item) => item.kind === 'remote' && item.url === seed.url);
