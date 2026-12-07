@@ -7,7 +7,7 @@
  * Linux: replace the AppImage and relaunch.
  */
 
-const { app, dialog } = require('electron');
+const { app, dialog, shell } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -129,7 +129,10 @@ function installWin(file) {
 }
 
 function installLinux(file) {
-  const target = process.env.APPIMAGE || process.execPath;
+  const target = process.env.APPIMAGE;
+  if (!target) {
+    throw new Error('이 설치 방식(.deb/시스템 설치)에서는 자동 교체를 지원하지 않습니다.' + chr(92) + 'n' + '다운로드 페이지에서 새 버전을 설치하세요.');
+  }
   const pid = process.pid;
   const script = [
     '#!/bin/sh',
@@ -198,6 +201,8 @@ async function check(interactive) {
       buttons: ['확인', '다운로드 페이지 열기'],
       defaultId: 0,
       cancelId: 0
+    }).then((r) => {
+      if (r.response === 1) shell.openExternal('https://github.com/whenyourapprun/thecast-ai-download/releases/latest');
     });
   }
 }
