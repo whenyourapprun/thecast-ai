@@ -98,7 +98,8 @@
       var b = el("div", "tab" + (t.id===state.activeId?" active":"") + (t.kind==="chat"?" chat":""));
       var dot = el("span","dot"); b.appendChild(dot);
       var label = el("span", null, t.title); label.style.overflow="hidden"; label.style.textOverflow="ellipsis"; b.appendChild(label);
-      if (t.kind==="chat") { var x = el("span","x","×"); x.onclick = function(e){ e.stopPropagation(); api.closeTab(t.id); }; b.appendChild(x); }
+      var dshCount = state.tabs.filter(function(x){return x.kind==="dsh";}).length;
+      if (t.kind==="chat" || dshCount > 1) { var x = el("span","x","×"); x.onclick = function(e){ e.stopPropagation(); api.closeTab(t.id); }; b.appendChild(x); }
       b.onclick = function(){ api.selectTab(t.id); };
       tabsEl.appendChild(b);
     });

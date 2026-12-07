@@ -171,9 +171,10 @@ const CONNECTION_BADGE_ICONS = { local: "<svg viewBox=\"0 0 24 24\" width=\"16\"
 const CONNECTION_ICON_DATA_URL = "data:image/png;base64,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";
 
 /* Replace the DSH brand with the active connection; click it to switch (or expand). */
-async function applyConnectionBadge() {
+async function applyConnectionBadge(targetWc) {
+  const target = targetWc || dshWC();
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (!/^https?:/i.test(dshWC().getURL())) return;
+  if (!target || !/^https?:/i.test(target.getURL())) return;
   const conn = currentConnection();
   if (!conn) return;
   const detail = conn.kind === 'remote' ? conn.url : 'http://' + conn.host + ':' + conn.port;
@@ -218,8 +219,8 @@ async function applyConnectionBadge() {
   ].join('');
 
   try {
-    await dshWC().insertCSS(CONNECTION_BADGE_CSS);
-    await dshWC().executeJavaScript('(function(){' + body + '})();');
+    await target.insertCSS(CONNECTION_BADGE_CSS);
+    await target.executeJavaScript('(function(){' + body + '})();');
   } catch (err) {
     console.error('[thecast] badge injection failed:', err.message);
   }
@@ -228,12 +229,13 @@ async function applyConnectionBadge() {
 const DRACULA_CSS = "html,body{background:#282a36 !important;}\nbody{color:#f8f8f2 !important;}\n.pI_x6G_frame,.wSkVaW_root,._emptyTabHost_123xe_145{background:#282a36 !important;}\n.pI_x6G_sidebarCol,.hHd-Xa_root{background:#21222c !important;}\n.uV2eYG_card,._bubble_1sgyj_1{background:#44475a !important;}\n._block_kjs70_4,._plain_kjs70_103,._header_1mqf1_10{background:#21222c !important;}\n._bannerWrap_kjs70_24{background:#282a36 !important;}\n.nyYjTG_file{background:#2b2e3f !important;}\n.hHd-Xa_newSession{background:#44475a !important;color:#f8f8f2 !important;}\n.YDXeBa_sessionRow.YDXeBa_selected,.R_Yw7q_frame{background:rgba(189,147,249,.16) !important;}\n::selection{background:#6272a4 !important;color:#f8f8f2 !important;}\na{color:#8be9fd !important;}\n[data-slot='conversation.composer']{background:transparent !important;}\n[data-slot='conversation.input.dock']{background:#21222c !important;border-color:#44475a !important;}\n[data-slot='conversation.composer.bar']{background:#21222c !important;}\n[data-slot='conversation.header']{background:#282a36 !important;}\n[data-slot='sidebar.session.row']:hover{background:rgba(189,147,249,.10) !important;}\n::-webkit-scrollbar-thumb{background:#44475a !important;}\n.uV2eYG_primary{background:#bd93f9 !important;color:#282a36 !important;}\n.wSkVaW_tabLabel{color:#8be9fd !important;}\n[data-slot='conversation.input.model']{color:#bd93f9 !important;}\n[data-slot='conversation.composer.dock']{color:#6272a4 !important;}";
 
 /* Default Dracula palette for the DSH UI. */
-async function applyDraculaTheme() {
+async function applyDraculaTheme(targetWc) {
+  const target = targetWc || dshWC();
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (!/^https?:/i.test(dshWC().getURL())) return;
+  if (!target || !/^https?:/i.test(target.getURL())) return;
   if (store().theme === 'default') return;
   try {
-    await dshWC().insertCSS(DRACULA_CSS);
+    await target.insertCSS(DRACULA_CSS);
   } catch (err) {
     console.error('[thecast] theme injection failed:', err.message);
   }
@@ -453,6 +455,7 @@ async function waitForServer(conn, timeoutMs) {
 
 let mainWindow = null;
 let dshView = null;
+const dshViews = new Map();
 let loading = true;
 
 const dshWC = () => (dshView && !dshView.webContents.isDestroyed() ? dshView.webContents : null);
@@ -489,56 +492,8 @@ function progress(message) {
   sendToStart('thecast:progress', message);
 }
 
-function createWindow() {
-  const bounds = prefs().windowBounds || {};
-  mainWindow = new BrowserWindow({
-    x: bounds.x,
-    y: bounds.y,
-    width: bounds.width || 1440,
-    height: bounds.height || 940,
-    minWidth: 900,
-    minHeight: 620,
-    show: true,
-    transparent: false,
-    backgroundColor: '#282a36',
-    title: APP_NAME,
-    icon: iconFile(),
-    autoHideMenuBar: false,
-    webPreferences: {
-      preload: path.join(__dirname, 'shell-preload.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      spellcheck: true
-    }
-  });
-
-  mainWindow.loadFile(path.join(__dirname, 'shell.html'));
-
-  dshView = new WebContentsView({
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      spellcheck: true
-    }
-  });
-  mainWindow.contentView.addChildView(dshView);
-
-  const layout = () => {
-    if (!mainWindow || mainWindow.isDestroyed() || !dshView) return;
-    const [w, h] = mainWindow.getContentSize();
-    dshView.setBounds({ x: 0, y: 46, width: w, height: Math.max(0, h - 46) });
-  };
-  layout();
-  mainWindow.on('resize', layout);
-
-  mainWindow.on('close', () => {
-    try { savePrefs({ windowBounds: mainWindow.getNormalBounds() }); } catch { }
-  });
-
-  const wc = dshView.webContents;
+function wireView(view, tabId) {
+  const wc = view.webContents;
 
   wc.on('page-title-updated', (event) => {
     event.preventDefault();
@@ -578,18 +533,135 @@ function createWindow() {
   });
 
   wc.on('did-finish-load', () => {
-    applyDraculaTheme();
-    applyConnectionBadge();
+    applyDraculaTheme(wc);
+    applyConnectionBadge(wc);
   });
 
   wc.on('did-fail-load', (_event, code, description, failedUrl, isMainFrame) => {
     if (!isMainFrame || code === -3) return;
-    if (!loading) {
-      failConnect('페이지를 불러오지 못했습니다.\n' + description + ' (' + code + ')\n' + failedUrl);
+    if (!loading && tabId === (uiState && uiState.activeId)) {
+      failConnect('페이지를 불러오지 못했습니다.' + String.fromCharCode(10) + description + ' (' + code + ')' + String.fromCharCode(10) + failedUrl);
+    }
+  });
+}
+
+function ensureDshView(tabId) {
+  if (dshViews.has(tabId)) return dshViews.get(tabId);
+  const view = new WebContentsView({
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: true
+    }
+  });
+  dshViews.set(tabId, view);
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.contentView.addChildView(view);
+  wireView(view, tabId);
+  const [w, h] = mainWindow.getContentSize();
+  try { view.setBounds({ x: 0, y: 46, width: w, height: Math.max(0, h - 46) }); } catch { /* ignore */ }
+  try { view.setVisible(false); } catch { /* ignore */ }
+  return view;
+}
+
+function activateView(tabId) {
+  if (!uiState) return;
+  const tab = uiState.tabs.find((t) => t.id === tabId);
+  const isDsh = Boolean(tab) && tab.kind === 'dsh';
+  for (const [id, view] of dshViews.entries()) {
+    try { view.setVisible(isDsh && id === tabId); } catch { /* gone */ }
+  }
+  dshView = isDsh ? (dshViews.get(tabId) || null) : null;
+  if (isDsh && dshView && mainWindow) {
+    const [w, h] = mainWindow.getContentSize();
+    try { dshView.setBounds({ x: 0, y: 46, width: w, height: Math.max(0, h - 46) }); } catch { /* ignore */ }
+  }
+}
+
+function tabIdForWebContents(wc) {
+  for (const [id, view] of dshViews.entries()) {
+    if (view.webContents === wc) return id;
+  }
+  return null;
+}
+
+function newDshTab(title) {
+  if (!uiState) loadUiState();
+  const id = 'conn-' + Date.now().toString(36);
+  uiState.tabs.push({ id, kind: 'dsh', title: title || '새 연결', connId: null });
+  uiState.activeId = id;
+  saveUiState();
+  return id;
+}
+
+function closeDshTab(tabId) {
+  const view = dshViews.get(tabId);
+  if (view) {
+    try { mainWindow.contentView.removeChildView(view); } catch { /* ignore */ }
+    try { view.webContents.close(); } catch { /* ignore */ }
+    dshViews.delete(tabId);
+  }
+  uiState.tabs = uiState.tabs.filter((t) => t.id !== tabId);
+  if (!uiState.tabs.some((t) => t.kind === 'dsh')) {
+    const id = 'conn-' + Date.now().toString(36);
+    uiState.tabs.push({ id, kind: 'dsh', title: '새 연결', connId: null });
+    ensureDshView(id).webContents.loadFile(startPage()).catch(() => {});
+  }
+  if (!uiState.tabs.some((t) => t.id === uiState.activeId)) {
+    uiState.activeId = (uiState.tabs.find((t) => t.kind === 'dsh') || uiState.tabs[0]).id;
+  }
+  saveUiState();
+  activateView(uiState.activeId);
+  broadcastTabs();
+}
+
+function createWindow() {
+  const bounds = prefs().windowBounds || {};
+  mainWindow = new BrowserWindow({
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width || 1440,
+    height: bounds.height || 940,
+    minWidth: 900,
+    minHeight: 620,
+    show: true,
+    transparent: false,
+    backgroundColor: '#282a36',
+    title: APP_NAME,
+    icon: iconFile(),
+    autoHideMenuBar: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'shell-preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: true
     }
   });
 
-  wc.loadFile(startPage()).catch(() => {});
+  mainWindow.loadFile(path.join(__dirname, 'shell.html'));
+
+  const initialTab = uiState && uiState.tabs.some((t) => t.id === uiState.activeId) ? uiState.activeId : 'dsh';
+  ensureDshView(initialTab);
+  activateView(initialTab);
+
+  const layout = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const [w, h] = mainWindow.getContentSize();
+    for (const view of dshViews.values()) {
+      try { view.setBounds({ x: 0, y: 46, width: w, height: Math.max(0, h - 46) }); } catch { /* gone */ }
+    }
+  };
+  layout();
+  mainWindow.on('resize', layout);
+
+  mainWindow.on('close', () => {
+    try { savePrefs({ windowBounds: mainWindow.getNormalBounds() }); } catch { }
+  });
+
+  const boot = dshViews.get(initialTab);
+  if (boot) boot.webContents.loadFile(startPage()).catch(() => {});
   return mainWindow;
 }
 
@@ -614,6 +686,17 @@ async function showPicker() {
   try {
     await wc.loadFile(startPage());
   } catch { /* window gone */ }
+}
+
+function openPickerTab() {
+  if (!uiState) loadUiState();
+  const id = newDshTab('새 연결');
+  ensureDshView(id);
+  activateView(id);
+  saveUiState();
+  broadcastTabs();
+  const view = dshViews.get(id);
+  if (view) view.webContents.loadFile(startPage()).catch(() => {});
 }
 
 async function failConnect(message) {
@@ -655,7 +738,8 @@ function loadUrl(url, token) {
   });
 }
 
-async function connectById(id) {
+async function connectById(id, opts) {
+  const options = opts || {};
   const s = store();
   const conn = s.items.find((item) => item.id === id);
   if (!conn) throw new Error('연결을 찾을 수 없습니다.');
@@ -665,6 +749,22 @@ async function connectById(id) {
   buildMenu();
   loading = true;
   const token = ++connectToken;
+
+  if (!uiState) loadUiState();
+  let tabId = options.tabId || (options.sender ? tabIdForWebContents(options.sender) : null);
+  if (!tabId) {
+    const existing = uiState.tabs.find((t) => t.kind === 'dsh' && t.connId === conn.id);
+    const active = uiState.tabs.find((t) => t.id === uiState.activeId);
+    if (existing) tabId = existing.id;
+    else if (active && active.kind === 'dsh' && !active.connId) tabId = active.id;
+    else tabId = newDshTab(conn.name);
+  }
+  const tab = uiState.tabs.find((t) => t.id === tabId);
+  if (tab) { tab.title = conn.name; tab.connId = conn.id; }
+  ensureDshView(tabId);
+  activateView(tabId);
+  broadcastTabs();
+  saveUiState();
 
   if (conn.kind === 'remote') {
     if (!/^https?:\/\//i.test(conn.url)) throw new Error('원격 서버 URL 은 http:// 또는 https:// 로 시작해야 합니다.');
@@ -740,7 +840,7 @@ function buildMenu() {
         { type: 'separator' },
         ...targets,
         { type: 'separator' },
-        { label: '새 연결 추가…', click: () => { showPicker(); } }
+        { label: '새 연결 탭', accelerator: 'CmdOrCtrl+Shift+O', click: () => { openPickerTab(); } }
       ]
     },
     {
@@ -834,6 +934,13 @@ function loadUiState() {
   const saved = readJson(chatFile()) || {};
   const tabs = Array.isArray(saved.tabs) ? saved.tabs.filter((t) => t && t.id) : [];
   if (!tabs.some((t) => t.id === 'dsh')) tabs.unshift({ id: 'dsh', kind: 'dsh', title: 'DeepSeek' });
+  const seenConn = new Set();
+  for (let i = tabs.length - 1; i >= 0; i -= 1) {
+    const t = tabs[i];
+    if (t.kind !== 'dsh' || !t.connId) continue;
+    if (seenConn.has(t.connId)) { tabs.splice(i, 1); continue; }
+    seenConn.add(t.connId);
+  }
   uiState = {
     tabs,
     activeId: saved.activeId && tabs.some((t) => t.id === saved.activeId) ? saved.activeId : 'dsh',
@@ -858,14 +965,8 @@ function broadcastTabs() {
 }
 
 function applyActiveTab() {
-  if (!dshView || !uiState || !mainWindow) return;
-  const tab = uiState.tabs.find((t) => t.id === uiState.activeId);
-  const showDsh = !tab || tab.kind === 'dsh';
-  try { dshView.setVisible(showDsh); } catch { /* view gone */ }
-  if (showDsh) {
-    const [w, h] = mainWindow.getContentSize();
-    dshView.setBounds({ x: 0, y: 46, width: w, height: Math.max(0, h - 46) });
-  }
+  if (!uiState) return;
+  activateView(uiState.activeId);
 }
 
 function newChatTab() {
@@ -893,6 +994,8 @@ function registerTabIpc() {
   ipcMain.handle('ui:newChat', () => { newChatTab(); return true; });
 
   ipcMain.handle('ui:closeTab', (_event, id) => {
+    const closing = uiState.tabs.find((t) => t.id === id);
+    if (closing && closing.kind === 'dsh') { closeDshTab(id); return true; }
     uiState.tabs = uiState.tabs.filter((t) => t.id !== id);
     if (!uiState.tabs.some((t) => t.id === 'dsh')) uiState.tabs.unshift({ id: 'dsh', kind: 'dsh', title: 'DeepSeek' });
     if (!uiState.tabs.some((t) => t.id === uiState.activeId)) uiState.activeId = 'dsh';
@@ -1034,9 +1137,9 @@ async function showControlInfo() {
 function registerIpc() {
   ipcMain.handle('thecast:state', () => rendererState());
 
-  ipcMain.handle('thecast:connect', async (_event, id) => {
+  ipcMain.handle('thecast:connect', async (event, id) => {
     try {
-      await connectById(id);
+      await connectById(id, { sender: event.sender });
       return { ok: true };
     } catch (err) {
       await failConnect(err.message);
