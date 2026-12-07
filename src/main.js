@@ -838,7 +838,6 @@ function buildMenu() {
     {
       label: '파일',
       submenu: [
-        { label: '새 ChatGPT 탭', accelerator: 'CmdOrCtrl+T', click: () => { newChatTab(); } },
         { type: 'separator' },
         { label: '연결 설정 파일 열기', click: () => shell.openPath(connectionsFile()) },
         { label: '로그 폴더 열기', click: () => shell.openPath(app.getPath('logs')) },
