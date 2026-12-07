@@ -18,6 +18,7 @@ const { spawn } = require('node:child_process');
 
 const updater = require('./updater');
 const macControl = require('./control');
+const llm = require('./llm');
 
 const APP_NAME = 'THECAST-AI';
 const IS_WIN = process.platform === 'win32';
@@ -988,6 +989,7 @@ function registerTabIpc() {
     chats: uiState.chats,
     hasKey: Boolean(readOpenAiKey()),
     model: uiState.model,
+    llm: { baseUrl: llmSettings().baseUrl, model: llmSettings().model, hasKey: Boolean(llmSettings().key), paidDismissed: Boolean(llmSettings().paidDismissed) },
     icon: CONNECTION_ICON_DATA_URL
   }));
 
@@ -1022,6 +1024,10 @@ function registerTabIpc() {
       fs.writeFileSync(openaiKeyFile(), apiKey, { mode: 0o600 });
     }
     if (payload && payload.model) uiState.model = String(payload.model);
+    if (payload && (payload.llmKey || payload.llmBaseUrl)) {
+      const cur = llmSettings();
+      saveLlm({ key: payload.llmKey ? String(payload.llmKey).trim() : cur.key, baseUrl: payload.llmBaseUrl ? String(payload.llmBaseUrl).trim() : cur.baseUrl });
+    }
     saveUiState();
     return { hasKey: Boolean(readOpenAiKey()), model: uiState.model };
   });
@@ -1090,6 +1096,74 @@ function registerTabIpc() {
     saveUiState();
     done();
     return true;
+  });
+}
+
+/* ---------------------------------------------------------------- llm ----- */
+function llmDefaults() {
+  try { return require('./llm-defaults.json'); } catch { return {}; }
+}
+
+function llmSettings() {
+  const d = llmDefaults();
+  const cfg = Object.assign({
+    baseUrl: d.baseUrl || 'https://llm.blacksmithio.com',
+    key: d.key || '',
+    model: 'Qwen3-VL-8B',
+    paidDismissed: false
+  }, prefs().llm || {});
+  if (!cfg.key && d.key) { cfg.key = d.key; savePrefs({ llm: cfg }); }
+  llm.configure({ baseUrl: cfg.baseUrl, key: cfg.key });
+  return cfg;
+}
+
+function saveLlm(patch) {
+  const next = Object.assign(llmSettings(), patch);
+  savePrefs({ llm: next });
+  llm.configure({ baseUrl: next.baseUrl, key: next.key });
+  return next;
+}
+
+function registerLlmIpc() {
+  ipcMain.handle('llm:config', () => {
+    const c = llmSettings();
+    return { baseUrl: c.baseUrl, model: c.model, hasKey: Boolean(c.key), paidDismissed: Boolean(c.paidDismissed) };
+  });
+
+  ipcMain.handle('llm:models', async () => {
+    llmSettings();
+    return llm.listModels();
+  });
+
+  ipcMain.handle('llm:setModel', (_event, model) => { saveLlm({ model: String(model || '') }); return true; });
+  ipcMain.handle('llm:dismissPaid', () => { saveLlm({ paidDismissed: true }); return true; });
+
+  ipcMain.handle('llm:chat', async (event, payload) => {
+    llmSettings();
+    const sender = event.sender;
+    const tabId = payload && payload.tabId;
+    const messages = (payload && Array.isArray(payload.messages)) ? payload.messages : [];
+    try {
+      const text = await llm.chat({
+        model: (payload && payload.model) || llmSettings().model,
+        messages,
+        onDelta: (delta) => { try { sender.send('llm:delta', { tabId, text: delta }); } catch { /* gone */ } }
+      });
+      if (uiState && tabId) {
+        uiState.chats[tabId] = messages.concat([{ role: 'assistant', content: text }]);
+        saveUiState();
+      }
+      sender.send('llm:done', { tabId });
+      return true;
+    } catch (err) {
+      sender.send('llm:done', { tabId, error: err.message });
+      return false;
+    }
+  });
+
+  ipcMain.handle('llm:task', async (_event, payload) => {
+    llmSettings();
+    return llm.runTask(payload || {});
   });
 }
 
@@ -1227,6 +1301,7 @@ if (!gotLock) {
     createWindow();
     registerIpc();
     registerTabIpc();
+    registerLlmIpc();
     updater.setupUpdater();
     try { if (controlConfig().enabled) startControl(); } catch (err) { console.error('[control]', err.message); }
 
