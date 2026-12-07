@@ -751,6 +751,12 @@ async function connectById(id, opts) {
   const conn = s.items.find((item) => item.id === id);
   if (!conn) throw new Error('연결을 찾을 수 없습니다.');
 
+  const route = llmRoute();
+  if (route !== 'free' && conn.kind === 'remote' && /llm\.blacksmithio\.com/i.test(conn.url || '')) {
+    const ds = s.items.find((item) => item.kind === 'remote' && /deepseek\.blacksmithio\.com/i.test(item.url || ''));
+    if (ds && ds.id !== conn.id) return connectById(ds.id, opts);
+  }
+
   s.lastUsedId = conn.id;
   persistStore();
   buildMenu();
@@ -844,6 +850,15 @@ function buildMenu() {
       label: '연결',
       submenu: [
         { label: '연결 목록…', accelerator: 'CmdOrCtrl+Shift+O', click: () => showPicker() },
+        { type: 'separator' },
+        {
+          label: 'LLM 모델',
+          submenu: [
+            { label: '무료 · Qwen3-VL-8B → LLM 서버', type: 'radio', checked: llmRoute() === 'free', click: () => setLlmRoute('free') },
+            { label: '유료 · DeepSeek Flash → DeepSeek 서버', type: 'radio', checked: llmRoute() === 'deepseek-flash', click: () => setLlmRoute('deepseek-flash') },
+            { label: '유료 · DeepSeek Pro → DeepSeek 서버', type: 'radio', checked: llmRoute() === 'deepseek-v4-pro', click: () => setLlmRoute('deepseek-v4-pro') }
+          ]
+        },
         { type: 'separator' },
         ...targets,
         { type: 'separator' },
@@ -1128,6 +1143,17 @@ function saveLlm(patch) {
   savePrefs({ llm: next });
   llm.configure({ baseUrl: next.baseUrl, key: next.key });
   return next;
+}
+
+function llmRoute() {
+  const cfg = prefs().llm || {};
+  return cfg.routeModel || 'free';
+}
+
+function setLlmRoute(model) {
+  const next = Object.assign(llmSettings(), { routeModel: model });
+  savePrefs({ llm: next });
+  buildMenu();
 }
 
 function registerLlmIpc() {
