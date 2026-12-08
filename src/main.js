@@ -18,7 +18,6 @@ const { spawn } = require('node:child_process');
 
 const updater = require('./updater');
 const macControl = require('./control');
-const llm = require('./llm');
 
 const APP_NAME = 'THECAST-AI';
 const IS_WIN = process.platform === 'win32';
@@ -70,8 +69,8 @@ function writeJson(file, value) {
 /* ----------------------------------------------------------- connections --- */
 
 const DEFAULT_CONNECTIONS = [
-  { id: 'harness', kind: 'remote', name: 'THECAST 하네스 (무료)', url: 'https://llm.blacksmithio.com/harness/' },
-  { id: 'deepseek', kind: 'remote', name: 'DeepSeek 서버', url: 'https://deepseek.blacksmithio.com' }
+  { id: 'harness', kind: 'remote', name: 'LLM', url: 'https://llm.blacksmithio.com/harness/' },
+  { id: 'deepseek', kind: 'remote', name: 'DeepSeek Linux', url: 'https://deepseek.blacksmithio.com' }
 ];
 
 const LOCAL_DEFAULT = {
@@ -132,8 +131,10 @@ function store() {
       items: saved.items.map(normalizeConnection)
     };
     for (const item of storeCache.items) {
-      if (/THECAST\s*AI.*DSH/i.test(item.name) || /DSH\s*UI/i.test(item.name)) {
+      if (/THECAST\s*AI.*DSH/i.test(item.name) || /DSH\s*UI/i.test(item.name) || /THECAST\s*하네스/i.test(item.name)) {
         item.name = 'LLM';
+      } else if (item.name === 'DeepSeek 서버' || /deepseek\.blacksmithio\.com/i.test(item.url || '')) {
+        item.name = 'DeepSeek Linux';
       }
     }
 
@@ -142,14 +143,14 @@ function store() {
     for (const item of storeCache.items) {
       if (item.kind === 'remote' && /llm\.blacksmithio\.com/i.test(item.url || '')) {
         item.id = 'harness';
-        item.name = 'THECAST 하네스 (무료)';
+        item.name = 'LLM';
         item.url = 'https://llm.blacksmithio.com/harness/';
         item.kind = 'remote';
         migrated = true;
       }
     }
     if (!storeCache.items.some((item) => item.id === 'harness')) {
-      storeCache.items.unshift(normalizeConnection({ id: 'harness', kind: 'remote', name: 'THECAST 하네스 (무료)', url: 'https://llm.blacksmithio.com/harness/' }));
+      storeCache.items.unshift(normalizeConnection({ id: 'harness', kind: 'remote', name: 'LLM', url: 'https://llm.blacksmithio.com/harness/' }));
       migrated = true;
     }
     if (migrated) {
@@ -942,41 +943,29 @@ function buildMenu() {
 /* -------------------------------------------------------------- tabs ------ */
 let uiState = null;
 
-const chatFile = () => path.join(app.getPath('userData'), 'chat.json');
-const openaiKeyFile = () => path.join(app.getPath('userData'), 'openai.key');
+const tabsFile = () => path.join(app.getPath('userData'), 'chat.json');
 
 function loadUiState() {
-  const saved = readJson(chatFile()) || {};
-  const tabs = Array.isArray(saved.tabs) ? saved.tabs.filter((t) => t && t.id) : [];
-  if (!tabs.some((t) => t.id === 'dsh')) tabs.unshift({ id: 'dsh', kind: 'dsh', title: 'DeepSeek' });
-  const seenConn = new Set();
-  for (let i = tabs.length - 1; i >= 0; i -= 1) {
-    const t = tabs[i];
-    if (t.kind !== 'dsh' || !t.connId) continue;
-    if (seenConn.has(t.connId)) { tabs.splice(i, 1); continue; }
-    seenConn.add(t.connId);
-  }
+  const saved = readJson(tabsFile()) || {};
+  const tabs = (Array.isArray(saved.tabs) ? saved.tabs : [])
+    .filter((t) => t && t.id && t.kind === 'dsh')
+    .map((t) => ({ id: t.id, kind: 'dsh', title: t.title || '연결', connId: t.connId || null }));
+  if (!tabs.some((t) => t.id === 'dsh')) tabs.unshift({ id: 'dsh', kind: 'dsh', title: '새 연결' });
   uiState = {
     tabs,
-    activeId: saved.activeId && tabs.some((t) => t.id === saved.activeId) ? saved.activeId : 'dsh',
-    chats: saved.chats || {},
-    model: saved.model || 'gpt-4o-mini'
+    activeId: saved.activeId && tabs.some((t) => t.id === saved.activeId) ? saved.activeId : 'dsh'
   };
 }
 
 function saveUiState() {
   if (!uiState) return;
-  writeJson(chatFile(), { tabs: uiState.tabs, activeId: uiState.activeId, chats: uiState.chats, model: uiState.model });
-}
-
-function readOpenAiKey() {
-  try { return fs.readFileSync(openaiKeyFile(), 'utf8').trim(); } catch { return ''; }
+  writeJson(tabsFile(), { tabs: uiState.tabs, activeId: uiState.activeId });
 }
 
 function broadcastTabs() {
   const wc = shellWC();
   if (!wc || !uiState) return;
-  wc.send('ui:tabs', { tabs: uiState.tabs, activeId: uiState.activeId, chats: uiState.chats });
+  wc.send('ui:tabs', { tabs: uiState.tabs, activeId: uiState.activeId });
 }
 
 function applyActiveTab() {
@@ -984,42 +973,17 @@ function applyActiveTab() {
   activateView(uiState.activeId);
 }
 
-function newChatTab() {
-  if (!uiState) loadUiState();
-  const n = uiState.tabs.filter((t) => t.kind === 'chat').length + 1;
-  const id = 'chat-' + Date.now().toString(36);
-  uiState.tabs.push({ id, kind: 'chat', title: 'ChatGPT ' + n });
-  uiState.activeId = id;
-  saveUiState();
-  applyActiveTab();
-  broadcastTabs();
-  return id;
-}
-
 function registerTabIpc() {
   ipcMain.handle('ui:getState', () => ({
     tabs: uiState.tabs,
     activeId: uiState.activeId,
-    chats: uiState.chats,
-    hasKey: Boolean(readOpenAiKey()),
-    model: uiState.model,
-    llm: { baseUrl: llmSettings().baseUrl, model: llmSettings().model, hasKey: Boolean(llmSettings().key), paidDismissed: Boolean(llmSettings().paidDismissed) },
     icon: CONNECTION_ICON_DATA_URL
   }));
-
-  ipcMain.handle('ui:newChat', () => { newChatTab(); return true; });
 
   ipcMain.handle('ui:closeTab', (_event, id) => {
     const closing = uiState.tabs.find((t) => t.id === id);
     if (closing && closing.kind === 'dsh') { closeDshTab(id); return true; }
-    uiState.tabs = uiState.tabs.filter((t) => t.id !== id);
-    if (!uiState.tabs.some((t) => t.id === 'dsh')) uiState.tabs.unshift({ id: 'dsh', kind: 'dsh', title: 'DeepSeek' });
-    if (!uiState.tabs.some((t) => t.id === uiState.activeId)) uiState.activeId = 'dsh';
-    delete uiState.chats[id];
-    saveUiState();
-    applyActiveTab();
-    broadcastTabs();
-    return true;
+    return false;
   });
 
   ipcMain.handle('ui:selectTab', (_event, id) => {
@@ -1031,172 +995,7 @@ function registerTabIpc() {
     return true;
   });
 
-  ipcMain.handle('settings:save', (_event, payload) => {
-    const apiKey = payload && payload.apiKey ? String(payload.apiKey).trim() : '';
-    if (apiKey) {
-      fs.mkdirSync(path.dirname(openaiKeyFile()), { recursive: true });
-      fs.writeFileSync(openaiKeyFile(), apiKey, { mode: 0o600 });
-    }
-    if (payload && payload.model) uiState.model = String(payload.model);
-    if (payload && (payload.llmKey || payload.llmBaseUrl)) {
-      const cur = llmSettings();
-      saveLlm({ key: payload.llmKey ? String(payload.llmKey).trim() : cur.key, baseUrl: payload.llmBaseUrl ? String(payload.llmBaseUrl).trim() : cur.baseUrl });
-    }
-    saveUiState();
-    return { hasKey: Boolean(readOpenAiKey()), model: uiState.model };
-  });
-
   ipcMain.on('ui:mounted', () => { applyActiveTab(); broadcastTabs(); });
-
-  ipcMain.handle('chat:send', async (event, payload) => {
-    const tabId = payload && payload.tabId;
-    const model = (payload && payload.model) || uiState.model;
-    const messages = (payload && Array.isArray(payload.messages)) ? payload.messages : [];
-    const sender = event.sender;
-    const done = (error) => { try { sender.send('chat:done', { tabId, error }); } catch { /* gone */ } };
-
-    const key = readOpenAiKey();
-    if (!key) return done('OpenAI API 키가 설정되지 않았습니다. ⚙ 설정에서 입력하세요.');
-
-    let response;
-    try {
-      response = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
-        body: JSON.stringify({ model, messages, stream: true })
-      });
-    } catch (err) {
-      return done('OpenAI 요청 실패: ' + err.message);
-    }
-
-    if (!response.ok || !response.body) {
-      let detail = '';
-      try { detail = (await response.text()).slice(0, 400); } catch { /* ignore */ }
-      return done('OpenAI 오류 ' + response.status + ': ' + detail);
-    }
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let answer = '';
-
-    try {
-      while (true) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        buffer += decoder.decode(chunk.value, { stream: true });
-        let index;
-        while ((index = buffer.indexOf('\n')) >= 0) {
-          const line = buffer.slice(0, index).trim();
-          buffer = buffer.slice(index + 1);
-          if (!line.startsWith('data:')) continue;
-          const data = line.slice(5).trim();
-          if (!data || data === '[DONE]') continue;
-          try {
-            const parsed = JSON.parse(data);
-            const delta = parsed.choices && parsed.choices[0] && parsed.choices[0].delta && parsed.choices[0].delta.content;
-            if (delta) {
-              answer += delta;
-              try { sender.send('chat:delta', { tabId, text: delta }); } catch { /* gone */ }
-            }
-          } catch { /* partial json */ }
-        }
-      }
-    } catch (err) {
-      return done('응답 스트림 오류: ' + err.message);
-    }
-
-    uiState.chats[tabId] = messages.concat([{ role: 'assistant', content: answer }]);
-    saveUiState();
-    done();
-    return true;
-  });
-}
-
-/* ---------------------------------------------------------------- llm ----- */
-function llmDefaults() {
-  try { return require('./llm-defaults.json'); } catch { return {}; }
-}
-
-function llmSettings() {
-  const d = llmDefaults();
-  const cfg = Object.assign({
-    baseUrl: d.baseUrl || 'https://llm.blacksmithio.com',
-    key: d.key || '',
-    model: 'Qwen3-VL-8B',
-    paidDismissed: false
-  }, prefs().llm || {});
-  if (!cfg.key && d.key) { cfg.key = d.key; savePrefs({ llm: cfg }); }
-  llm.configure({ baseUrl: cfg.baseUrl, key: cfg.key });
-  return cfg;
-}
-
-function saveLlm(patch) {
-  const next = Object.assign(llmSettings(), patch);
-  savePrefs({ llm: next });
-  llm.configure({ baseUrl: next.baseUrl, key: next.key });
-  return next;
-}
-
-function llmRoute() {
-  const cfg = prefs().llm || {};
-  return cfg.routeModel || 'free';
-}
-
-function setLlmRoute(model) {
-  const next = Object.assign(llmSettings(), { routeModel: model });
-  savePrefs({ llm: next });
-  buildMenu();
-
-  /* Immediately switch to the matching server, exactly like picking it in the 연결 menu. */
-  const st = store();
-  const targetId = model === 'free' ? 'llm' : 'deepseek';
-  const conn = st.items.find((item) => item.id === targetId);
-  if (!conn) return;
-  connectById(conn.id).catch((err) => failConnect(err.message));
-}
-
-function registerLlmIpc() {
-  ipcMain.handle('llm:config', () => {
-    const c = llmSettings();
-    return { baseUrl: c.baseUrl, model: c.model, hasKey: Boolean(c.key), paidDismissed: Boolean(c.paidDismissed) };
-  });
-
-  ipcMain.handle('llm:models', async () => {
-    llmSettings();
-    return llm.listModels();
-  });
-
-  ipcMain.handle('llm:setModel', (_event, model) => { saveLlm({ model: String(model || '') }); return true; });
-  ipcMain.handle('llm:dismissPaid', () => { saveLlm({ paidDismissed: true }); return true; });
-
-  ipcMain.handle('llm:chat', async (event, payload) => {
-    llmSettings();
-    const sender = event.sender;
-    const tabId = payload && payload.tabId;
-    const messages = (payload && Array.isArray(payload.messages)) ? payload.messages : [];
-    try {
-      const text = await llm.chat({
-        model: (payload && payload.model) || llmSettings().model,
-        messages,
-        onDelta: (delta) => { try { sender.send('llm:delta', { tabId, text: delta }); } catch { /* gone */ } }
-      });
-      if (uiState && tabId) {
-        uiState.chats[tabId] = messages.concat([{ role: 'assistant', content: text }]);
-        saveUiState();
-      }
-      sender.send('llm:done', { tabId });
-      return true;
-    } catch (err) {
-      sender.send('llm:done', { tabId, error: err.message });
-      return false;
-    }
-  });
-
-  ipcMain.handle('llm:task', async (_event, payload) => {
-    llmSettings();
-    return llm.runTask(payload || {});
-  });
 }
 
 /* ------------------------------------------------------------- control --- */
@@ -1336,7 +1135,6 @@ if (!gotLock) {
     createWindow();
     registerIpc();
     registerTabIpc();
-    registerLlmIpc();
     updater.setupUpdater();
     if (controlConfig().enabled) startControl().catch((err) => console.error('[control]', err.message));
 
