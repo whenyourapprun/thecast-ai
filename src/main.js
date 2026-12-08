@@ -751,7 +751,12 @@ async function connectById(id, opts) {
   const conn = s.items.find((item) => item.id === id);
   if (!conn) throw new Error('연결을 찾을 수 없습니다.');
 
-  /* LLM 연결은 항상 LLM 서버로. 유료(DeepSeek) 전환은 [연결 → LLM 모델] 메뉴에서만. */
+  /* 유료(DeepSeek) 모델이면 DSH UI(좌측 사이드바)를 쓰는 DeepSeek 서버로 연다. */
+  const routeModel = llmRoute();
+  if (!options.skipRoute && routeModel !== 'free' && conn.kind === 'remote' && /llm\.blacksmithio\.com/i.test(conn.url || '')) {
+    const ds = s.items.find((item) => item.kind === 'remote' && /deepseek\.blacksmithio\.com/i.test(item.url || ''));
+    if (ds && ds.id !== conn.id) return connectById(ds.id, Object.assign({}, options, { skipRoute: true }));
+  }
 
   s.lastUsedId = conn.id;
   persistStore();
