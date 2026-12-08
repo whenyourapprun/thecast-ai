@@ -91,6 +91,10 @@ function installMac(zipPath) {
   const newApp = path.join(work, entry);
   const current = bundlePath();
 
+  if (current.includes('AppTranslocation') || (!current.startsWith('/Applications') && !current.startsWith('/Users/'))) {
+    throw new Error('앱이 읽기 전용 임시 경로(다운로드/dmg)에서 실행 중입니다. 앱을 응용 프로그램(Applications) 폴더로 옮긴 뒤 다시 업데이트하세요.');
+  }
+
   try {
     fs.accessSync(path.dirname(current), fs.constants.W_OK);
   } catch {

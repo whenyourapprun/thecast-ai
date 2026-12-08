@@ -1153,6 +1153,13 @@ function setLlmRoute(model) {
   const next = Object.assign(llmSettings(), { routeModel: model });
   savePrefs({ llm: next });
   buildMenu();
+
+  /* Immediately switch to the matching server, exactly like picking it in the 연결 menu. */
+  const st = store();
+  const targetId = model === 'free' ? 'llm' : 'deepseek';
+  const conn = st.items.find((item) => item.id === targetId);
+  if (!conn) return;
+  connectById(conn.id).catch((err) => failConnect(err.message));
 }
 
 function registerLlmIpc() {
