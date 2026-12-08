@@ -507,6 +507,40 @@ function progress(message) {
   sendToStart('thecast:progress', message);
 }
 
+/* Keep QR-login sessions alive for about a week instead of a short token TTL. */
+const AUTH_COOKIE_SECONDS = 7 * 24 * 60 * 60;
+
+async function persistAuthCookies(wc) {
+  try {
+    const current = wc.getURL();
+    if (!/^https?:/i.test(current)) return;
+    const origin = new URL(current).origin;
+    const ses = wc.session;
+    const cookies = await ses.cookies.get({ url: origin });
+    const now = Math.floor(Date.now() / 1000);
+    const target = now + AUTH_COOKIE_SECONDS;
+    let changed = false;
+    for (const cookie of cookies) {
+      if (!/dsh[-_]?auth/i.test(cookie.name)) continue;
+      if (cookie.expirationDate && cookie.expirationDate >= target - 3600) continue;
+      await ses.cookies.set({
+        url: origin,
+        name: cookie.name,
+        value: cookie.value,
+        path: cookie.path || '/',
+        secure: cookie.secure,
+        httpOnly: cookie.httpOnly,
+        sameSite: cookie.sameSite,
+        expirationDate: target
+      });
+      changed = true;
+    }
+    if (changed) await ses.cookies.flushStore();
+  } catch (err) {
+    console.error('[cookies]', err.message);
+  }
+}
+
 function wireView(view, tabId) {
   const wc = view.webContents;
 
@@ -550,6 +584,8 @@ function wireView(view, tabId) {
   wc.on('did-finish-load', () => {
     applyDraculaTheme(wc);
     applyConnectionBadge(wc);
+    persistAuthCookies(wc);
+    setTimeout(() => persistAuthCookies(wc), 4000);
   });
 
   wc.on('did-fail-load', (_event, code, description, failedUrl, isMainFrame) => {
