@@ -126,7 +126,7 @@ function store() {
     storeCache = {
       version: 1,
       seeded: saved.seeded === true,
-      autoConnect: saved.autoConnect !== false,
+      autoConnect: saved.autoConnect === true,
       theme: saved.theme || 'dracula',
       lastUsedId: saved.lastUsedId || saved.items[0].id,
       items: saved.items.map(normalizeConnection)
@@ -137,26 +137,13 @@ function store() {
       }
     }
 
-    if (!storeCache.seeded) {
-      for (const seed of REMOTE_SEEDS) {
-        const exists = storeCache.items.some((item) => item.kind === 'remote' && item.url === seed.url);
-        if (!exists) storeCache.items.push(normalizeConnection(seed));
-      }
-      storeCache.seeded = true;
-      const current = storeCache.items.find((item) => item.id === storeCache.lastUsedId);
-      if (!current || current.kind !== 'remote') {
-        const preferred = storeCache.items.find((item) => item.id === 'deepseek' && item.kind === 'remote');
-        storeCache.lastUsedId = (preferred || storeCache.items.find((item) => item.kind === 'remote') || storeCache.items[0]).id;
-      }
-      persistStore();
-    }
     return storeCache;
   }
 
   /* First run: remote-first. The hosted servers need no local dsh install. */
   const legacy = readJson(prefsFile()) || {};
-  const items = REMOTE_SEEDS.map((seed) => normalizeConnection(seed));
-  let lastUsedId = (items.find((item) => item.id === 'deepseek') || items[0]).id;
+  const items = [];
+  let lastUsedId = '';
 
   if (legacy.serverUrl) {
     const remote = normalizeConnection({ name: '원격 서버', kind: 'remote', url: legacy.serverUrl });
@@ -164,7 +151,7 @@ function store() {
     lastUsedId = remote.id;
   }
 
-  storeCache = { version: 1, seeded: true, autoConnect: legacy.autoStart !== false, theme: 'dracula', lastUsedId, items };
+  storeCache = { version: 1, seeded: true, autoConnect: false, theme: 'dracula', lastUsedId, items };
   persistStore();
   return storeCache;
 }
@@ -1345,9 +1332,11 @@ if (!gotLock) {
     try { if (controlConfig().enabled) startControl(); } catch (err) { console.error('[control]', err.message); }
 
     const s = store();
-    const autoId = s.lastUsedId && s.items.some((item) => item.id === s.lastUsedId) ? s.lastUsedId : s.items[0].id;
+    const autoId = s.lastUsedId && s.items.some((item) => item.id === s.lastUsedId)
+      ? s.lastUsedId
+      : (s.items[0] ? s.items[0].id : '');
 
-    if (s.autoConnect || IS_SMOKE) {
+    if ((s.autoConnect && autoId) || (IS_SMOKE && autoId)) {
       connectById(autoId).catch((err) => failConnect(err.message));
     }
 
