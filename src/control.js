@@ -97,11 +97,28 @@ async function handle(req, res, body) {
   return json(res, 404, { error: 'not found' });
 }
 
-function start(config) {
+async function listenWithFallback(server, basePort, bind) {
+  for (let port = basePort; port < basePort + 10; port += 1) {
+    const ok = await new Promise((resolve, reject) => {
+      const onError = (err) => {
+        server.off('listening', onOk);
+        if (err.code === 'EADDRINUSE') resolve(false); else reject(err);
+      };
+      const onOk = () => { server.off('error', onError); resolve(true); };
+      server.once('error', onError);
+      server.once('listening', onOk);
+      server.listen(port, bind);
+    });
+    if (ok) return port;
+  }
+  throw new Error('control port unavailable');
+}
+
+async function start(config) {
   if (server) return info();
   current = {
     token: config.token || '',
-    port: Number(config.port) || 9230,
+    port: Number(config.port) || 9330,
     bind: config.bind || '127.0.0.1'
   };
   server = http.createServer((req, res) => {
@@ -113,7 +130,7 @@ function start(config) {
       handle(req, res, body).catch((err) => json(res, 500, { error: err.message }));
     });
   });
-  server.listen(current.port, current.bind);
+  current.port = await listenWithFallback(server, current.port, current.bind);
   return info();
 }
 

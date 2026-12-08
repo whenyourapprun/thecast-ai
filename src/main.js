@@ -69,8 +69,8 @@ function writeJson(file, value) {
 
 /* ----------------------------------------------------------- connections --- */
 
-const REMOTE_SEEDS = [
-  { id: 'llm', kind: 'remote', name: 'LLM 서버', url: 'https://llm.blacksmithio.com' },
+const DEFAULT_CONNECTIONS = [
+  { id: 'harness', kind: 'remote', name: 'THECAST 하네스 (무료)', url: 'https://llm.blacksmithio.com/harness/' },
   { id: 'deepseek', kind: 'remote', name: 'DeepSeek 서버', url: 'https://deepseek.blacksmithio.com' }
 ];
 
@@ -137,13 +137,33 @@ function store() {
       }
     }
 
+    /* Migrate the legacy Open WebUI / app-ui entry to the DSH harness. */
+    let migrated = false;
+    for (const item of storeCache.items) {
+      if (item.kind === 'remote' && /llm\.blacksmithio\.com/i.test(item.url || '')) {
+        item.id = 'harness';
+        item.name = 'THECAST 하네스 (무료)';
+        item.url = 'https://llm.blacksmithio.com/harness/';
+        item.kind = 'remote';
+        migrated = true;
+      }
+    }
+    if (!storeCache.items.some((item) => item.id === 'harness')) {
+      storeCache.items.unshift(normalizeConnection({ id: 'harness', kind: 'remote', name: 'THECAST 하네스 (무료)', url: 'https://llm.blacksmithio.com/harness/' }));
+      migrated = true;
+    }
+    if (migrated) {
+      if (!storeCache.items.some((item) => item.id === storeCache.lastUsedId)) storeCache.lastUsedId = 'harness';
+      persistStore();
+    }
+
     return storeCache;
   }
 
   /* First run: remote-first. The hosted servers need no local dsh install. */
   const legacy = readJson(prefsFile()) || {};
-  const items = [];
-  let lastUsedId = '';
+  const items = DEFAULT_CONNECTIONS.map((seed) => normalizeConnection(seed));
+  let lastUsedId = 'harness';
 
   if (legacy.serverUrl) {
     const remote = normalizeConnection({ name: '원격 서버', kind: 'remote', url: legacy.serverUrl });
@@ -151,7 +171,7 @@ function store() {
     lastUsedId = remote.id;
   }
 
-  storeCache = { version: 1, seeded: true, autoConnect: false, theme: 'dracula', lastUsedId, items };
+  storeCache = { version: 1, seeded: true, autoConnect: true, theme: 'dracula', lastUsedId, items };
   persistStore();
   return storeCache;
 }
@@ -543,6 +563,7 @@ function ensureDshView(tabId) {
   if (dshViews.has(tabId)) return dshViews.get(tabId);
   const view = new WebContentsView({
     webPreferences: {
+      partition: 'persist:thecast-harness',
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
@@ -905,9 +926,9 @@ function buildMenu() {
         { type: 'separator' },
         { label: '서버 로그 열기', click: () => shell.openPath(serverLogPath || path.join(app.getPath('logs'), 'server.log')) },
         { type: 'separator' },
-        { label: 'Mac 제어 서버 시작', click: () => { try { startControl(); showControlInfo(); } catch (err) { dialog.showMessageBox({ type: 'error', message: '제어 서버 시작 실패', detail: err.message }); } } },
+        { label: 'Mac 제어 서버 시작', click: () => { startControl().then(() => showControlInfo()).catch((err) => dialog.showMessageBox({ type: 'error', message: '제어 서버 시작 실패', detail: err.message })); } },
         { label: 'Mac 제어 서버 중지', click: () => { stopControl(); } },
-        { label: 'Mac 제어 LAN 공개 (0.0.0.0)', click: () => { saveControlConfig({ bind: '0.0.0.0' }); macControl.stop(); try { startControl(); showControlInfo(); } catch (err) { dialog.showMessageBox({ type: 'error', message: 'LAN 공개 실패', detail: err.message }); } } },
+        { label: 'Mac 제어 LAN 공개 (0.0.0.0)', click: () => { saveControlConfig({ bind: '0.0.0.0' }); macControl.stop(); startControl().then(() => showControlInfo()).catch((err) => dialog.showMessageBox({ type: 'error', message: 'LAN 공개 실패', detail: err.message })); } },
         { label: 'Mac 제어 터널 시작', click: async () => { try { const r = await macControl.startTunnel(controlConfig().cloudflared || undefined); dialog.showMessageBox({ type: 'info', message: '터널 준비 완료', detail: r.url }); } catch (err) { dialog.showMessageBox({ type: 'error', message: '터널 시작 실패', detail: err.message }); } } },
         { label: 'Mac 제어 정보', click: () => { showControlInfo(); } }
       ]
@@ -1196,7 +1217,10 @@ function registerLlmIpc() {
 /* ------------------------------------------------------------- control --- */
 function controlConfig() {
   const p = prefs();
-  return Object.assign({ enabled: true, port: 9230, bind: '127.0.0.1', token: '', cloudflared: '' }, p.control || {});
+  const cfg = Object.assign({ enabled: true, port: 9330, bind: '127.0.0.1', token: '', cloudflared: '' }, p.control || {});
+  /* DSH owns 9230; migrate the old default to 9330 (fallback handles conflicts). */
+  if (cfg.port === 9230) cfg.port = 9330;
+  return cfg;
 }
 
 function saveControlConfig(patch) {
@@ -1329,7 +1353,7 @@ if (!gotLock) {
     registerTabIpc();
     registerLlmIpc();
     updater.setupUpdater();
-    try { if (controlConfig().enabled) startControl(); } catch (err) { console.error('[control]', err.message); }
+    if (controlConfig().enabled) startControl().catch((err) => console.error('[control]', err.message));
 
     const s = store();
     const autoId = s.lastUsedId && s.items.some((item) => item.id === s.lastUsedId)
