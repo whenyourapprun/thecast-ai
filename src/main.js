@@ -1245,6 +1245,15 @@ if (!gotLock) {
   });
 }
 
+app.on('activate', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) { createWindow(); return; }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  if (!mainWindow.isVisible()) mainWindow.show();
+  mainWindow.focus();
+  applyActiveTab();
+  updater.check(false).catch(() => {});
+});
+
 app.on('window-all-closed', () => {
   if (!IS_MAC) app.quit();
 });

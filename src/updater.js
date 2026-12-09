@@ -232,12 +232,16 @@ async function check(interactive) {
     else installLinux(dest);
   } catch (err) {
     failedVersion = latest || failedVersion;
-    logUpdate('update failed: ' + err.message);
+    const logPath = path.join(app.getPath('userData'), 'update.log');
+    logUpdate('update failed: ' + err.message + ' | current=' + app.getVersion() + ' latest=' + (latest || '?') + ' appPath=' + bundlePath());
     {
       dialog.showMessageBox({
         type: 'error',
         message: '업데이트 실패',
-        detail: err.message,
+        detail: err.message +
+          '\n\n현재 버전: ' + app.getVersion() +
+          '\n앱 경로: ' + bundlePath() +
+          '\n로그: ' + logPath,
         buttons: ['확인', '다운로드 페이지 열기'],
         defaultId: 0,
         cancelId: 0
