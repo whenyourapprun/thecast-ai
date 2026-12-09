@@ -541,6 +541,42 @@ async function persistAuthCookies(wc) {
   }
 }
 
+/* Harness UI tweaks: hide model/access pickers, rename tabs, trim sidebar entries. */
+const HARNESS_UI_CSS = [
+  '[data-slot="conversation.input.model"] > * { display: none !important; }',
+  '[data-slot="conversation.input.permission"] > * { display: none !important; }',
+  'button[aria-label="More conversation views"] { display: none !important; }'
+].join('\n');
+
+async function applyHarnessUi(wc) {
+  try {
+    const current = wc.getURL();
+    if (!/llm\.blacksmithio\.com/i.test(current)) return;
+    await wc.insertCSS(HARNESS_UI_CSS);
+    const css = JSON.stringify(HARNESS_UI_CSS);
+    await wc.executeJavaScript('(function(){' +
+      'var id="thecast-harness-ui";' +
+      'var el=document.getElementById(id);' +
+      'if(!el){el=document.createElement("style");el.id=id;el.textContent=' + css + ';document.head.appendChild(el);}' +
+      'function fix(){' +
+      'document.querySelectorAll("span.wSkVaW_tabLabel").forEach(function(s){' +
+      'if(s.textContent==="Chat")s.textContent="보고";else if(s.textContent==="Trajectory")s.textContent="작업";});' +
+      'document.querySelectorAll("span.hHd-Xa_panelTitle").forEach(function(s){' +
+      'var t=s.textContent.trim();' +
+      'if(t==="Plugins"||t==="Automation tasks"||t==="More"){' +
+      'var row=s.closest("button.hHd-Xa_panelRow");' +
+      'if(row){row.style.display="none";' +
+      'var entry=row.closest(".hHd-Xa_panelEntry");if(entry)entry.style.display="none";' +
+      'var anchor=row.closest(".hHd-Xa_moreAnchor");if(anchor)anchor.style.display="none";}}' +
+      '});}' +
+      'fix();' +
+      'if(!window.__thecastHarnessObserver){window.__thecastHarnessObserver=new MutationObserver(fix);window.__thecastHarnessObserver.observe(document.body,{childList:true,subtree:true});}' +
+      '})();');
+  } catch (err) {
+    console.error('[harness-ui]', err.message);
+  }
+}
+
 function wireView(view, tabId) {
   const wc = view.webContents;
 
@@ -584,6 +620,7 @@ function wireView(view, tabId) {
   wc.on('did-finish-load', () => {
     applyDraculaTheme(wc);
     applyConnectionBadge(wc);
+    applyHarnessUi(wc);
     persistAuthCookies(wc);
     setTimeout(() => persistAuthCookies(wc), 4000);
   });
