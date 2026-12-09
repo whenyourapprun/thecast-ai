@@ -904,6 +904,7 @@ function buildMenu() {
       label: APP_NAME,
       submenu: [
         { role: 'about', label: APP_NAME + ' 정보' },
+        { label: '업데이트 확인…', click: () => { updater.check(true).catch(() => {}); } },
         { type: 'separator' },
         { label: '연결 목록 열기', click: () => showPicker() },
         { type: 'separator' },

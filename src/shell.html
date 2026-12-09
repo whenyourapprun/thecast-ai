@@ -19,6 +19,10 @@
   .tab .dot{width:6px;height:6px;border-radius:50%;background:var(--cyan);flex:0 0 auto;}
   .tab .x{opacity:.5;font-size:14px;line-height:1;}
   .tab .x:hover{opacity:1;color:var(--red);}
+  #meta{display:flex;align-items:center;gap:8px;-webkit-app-region:no-drag;}
+  .peak{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:999px;font-size:11.5px;border:1px solid transparent;white-space:nowrap;}
+  .peak.peak-on{color:#ffb86c;border-color:rgba(255,184,108,.45);background:rgba(255,184,108,.12);}
+  .peak.peak-off{color:#50fa7b;border-color:rgba(80,250,123,.45);background:rgba(80,250,123,.1);}
   #content{position:relative;flex:1 1 auto;min-height:0;}
   #dsh-slot{position:absolute;inset:0;}
 </style>
@@ -28,6 +32,7 @@
   <div id="tabbar">
     <div class="brand"><img id="brandIcon" alt="" /><span>THECAST-AI</span></div>
     <div id="tabs"></div>
+    <div id="meta"><span id="peak" class="peak" title=""></span></div>
   </div>
   <div id="content"><div id="dsh-slot"></div></div>
 </div>
@@ -53,6 +58,26 @@
       tabsEl.appendChild(b);
     });
   }
+
+  function peakState(){
+    var now = new Date();
+    var utc = now.getTime() + now.getTimezoneOffset() * 60000;
+    var bj = new Date(utc + 8 * 3600000);
+    var mins = bj.getHours() * 60 + bj.getMinutes();
+    var off = mins >= 30 && mins < 510;
+    return { off: off, label: off ? '할인' : '피크' };
+  }
+
+  function renderPeak(){
+    var el = document.getElementById('peak');
+    if (!el) return;
+    var st = peakState();
+    el.className = 'peak ' + (st.off ? 'peak-off' : 'peak-on');
+    el.textContent = (st.off ? '🌙' : '☀️') + ' ' + st.label;
+    el.title = '딥시크 피크 타임 (북경시간)\n피크: 08:30 ~ 00:30\n할인: 00:30 ~ 08:30\n지금: ' + st.label;
+  }
+  renderPeak();
+  setInterval(renderPeak, 60000);
 
   if (api.onTabs) api.onTabs(function(next){ state.tabs = next.tabs; state.activeId = next.activeId; renderTabs(); });
 
