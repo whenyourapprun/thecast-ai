@@ -545,33 +545,26 @@ async function persistAuthCookies(wc) {
 const HARNESS_UI_CSS = [
   '[data-slot="conversation.input.model"] > * { display: none !important; }',
   '[data-slot="conversation.input.permission"] > * { display: none !important; }',
-  'button[aria-label="More conversation views"] { display: none !important; }'
+  'button[aria-label="More conversation views"] { display: none !important; }',
+  'button[aria-label="More actions"] { display: none !important; }',
+  'button[aria-label="Open right sidebar"] { display: none !important; }'
 ].join('\n');
+
+function harnessUiScript() {
+  try {
+    return fs.readFileSync(path.join(__dirname, 'harness-ui.js'), 'utf8');
+  } catch {
+    return '';
+  }
+}
 
 async function applyHarnessUi(wc) {
   try {
     const current = wc.getURL();
     if (!/llm\.blacksmithio\.com/i.test(current)) return;
     await wc.insertCSS(HARNESS_UI_CSS);
-    const css = JSON.stringify(HARNESS_UI_CSS);
-    await wc.executeJavaScript('(function(){' +
-      'var id="thecast-harness-ui";' +
-      'var el=document.getElementById(id);' +
-      'if(!el){el=document.createElement("style");el.id=id;el.textContent=' + css + ';document.head.appendChild(el);}' +
-      'function fix(){' +
-      'document.querySelectorAll("span.wSkVaW_tabLabel").forEach(function(s){' +
-      'if(s.textContent==="Chat")s.textContent="보고";else if(s.textContent==="Trajectory")s.textContent="작업";});' +
-      'document.querySelectorAll("span.hHd-Xa_panelTitle").forEach(function(s){' +
-      'var t=s.textContent.trim();' +
-      'if(t==="Plugins"||t==="Automation tasks"||t==="More"){' +
-      'var row=s.closest("button.hHd-Xa_panelRow");' +
-      'if(row){row.style.display="none";' +
-      'var entry=row.closest(".hHd-Xa_panelEntry");if(entry)entry.style.display="none";' +
-      'var anchor=row.closest(".hHd-Xa_moreAnchor");if(anchor)anchor.style.display="none";}}' +
-      '});}' +
-      'fix();' +
-      'if(!window.__thecastHarnessObserver){window.__thecastHarnessObserver=new MutationObserver(fix);window.__thecastHarnessObserver.observe(document.body,{childList:true,subtree:true});}' +
-      '})();');
+    const script = harnessUiScript();
+    if (script) await wc.executeJavaScript(script);
   } catch (err) {
     console.error('[harness-ui]', err.message);
   }
