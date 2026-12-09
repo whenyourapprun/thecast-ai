@@ -79,7 +79,7 @@ function runScript(script) {
 function logUpdate(message) {
   try {
     const file = path.join(app.getPath('userData'), 'update.log');
-    fs.appendFileSync(file, '[' + new Date().toISOString() + '] ' + message + chr(10) + chr(92)+'n');
+    fs.appendFileSync(file, '[' + new Date().toISOString() + '] ' + message + '\n');
   } catch { /* ignore */ }
 }
 
@@ -98,7 +98,7 @@ function installMac(zipPath) {
   try {
     fs.accessSync(path.dirname(current), fs.constants.W_OK);
   } catch {
-    throw new Error('앱 폴더에 쓸 수 없습니다: ' + path.dirname(current) + chr(92)+'n' + '앱을 응용 프로그램 폴더로 옮긴 뒤 다시 시도하세요.');
+    throw new Error('앱 폴더에 쓸 수 없습니다: ' + path.dirname(current) + '\n' + '앱을 응용 프로그램 폴더로 옮긴 뒤 다시 시도하세요.');
   }
 
   const log = path.join(app.getPath('userData'), 'update.log');
@@ -119,7 +119,7 @@ function installMac(zipPath) {
     'sleep 3',
     'rm -rf "$APPOLD" "$WORK"',
     ''
-  ].join(chr(10));
+  ].join('\n');
   const file = path.join(os.tmpdir(), 'thecast-update-' + Date.now() + '.sh');
   fs.writeFileSync(file, script, { mode: 0o755 });
   logUpdate('mac install start: ' + current + ' <- ' + newApp);
@@ -135,7 +135,7 @@ function installWin(file) {
 function installLinux(file) {
   const target = process.env.APPIMAGE;
   if (!target) {
-    throw new Error('이 설치 방식(.deb/시스템 설치)에서는 자동 교체를 지원하지 않습니다.' + chr(92) + 'n' + '다운로드 페이지에서 새 버전을 설치하세요.');
+    throw new Error('이 설치 방식(.deb/시스템 설치)에서는 자동 교체를 지원하지 않습니다.' + '\n' + '다운로드 페이지에서 새 버전을 설치하세요.');
   }
   const pid = process.pid;
   const script = [
