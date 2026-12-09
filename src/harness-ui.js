@@ -23,6 +23,14 @@
       var mw = parseInt(getComputedStyle(el).maxWidth, 10);
       if (mw >= 600 && mw <= 1000) { el.style.maxWidth = 'none'; el.style.width = '100%'; }
     });
+    document.querySelectorAll('[data-slot="conversation.composer.bar"] span, [data-slot="conversation.composer.bar"] div').forEach(function (el) {
+      if (el.children.length > 0) return;
+      var t = (el.textContent || '').trim();
+      if (!/^\d+%$/.test(t)) return;
+      var wrap = el.parentElement;
+      if (wrap && (wrap.textContent || '').trim() === t) wrap.style.display = 'none';
+      else el.style.display = 'none';
+    });
   }
   fix();
   if (!window.__thecastHarnessObserver) {

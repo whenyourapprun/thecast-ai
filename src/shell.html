@@ -38,7 +38,7 @@
 </div>
 <script>
   var api = window.thecast || {};
-  var state = { tabs: [], activeId: null };
+  var state = { tabs: [], activeId: null, connUrl: '' };
   var tabsEl = document.getElementById("tabs");
 
   function el(tag, cls, text){ var n=document.createElement(tag); if(cls) n.className=cls; if(text!=null) n.textContent=text; return n; }
@@ -71,6 +71,11 @@
   function renderPeak(){
     var el = document.getElementById('peak');
     if (!el) return;
+    if (!/deepseek\.blacksmithio\.com/i.test(state.connUrl || '')) {
+      el.style.display = 'none';
+      return;
+    }
+    el.style.display = '';
     var st = peakState();
     el.className = 'peak ' + (st.off ? 'peak-off' : 'peak-on');
     el.textContent = (st.off ? '🌙' : '☀️') + ' ' + st.label;
@@ -79,10 +84,10 @@
   renderPeak();
   setInterval(renderPeak, 60000);
 
-  if (api.onTabs) api.onTabs(function(next){ state.tabs = next.tabs; state.activeId = next.activeId; renderTabs(); });
+  if (api.onTabs) api.onTabs(function(next){ state.tabs = next.tabs; state.activeId = next.activeId; state.connUrl = next.connUrl || ''; renderTabs(); renderPeak(); });
 
   api.getState().then(function(s){
-    state.tabs = s.tabs; state.activeId = s.activeId;
+    state.tabs = s.tabs; state.activeId = s.activeId; state.connUrl = s.connUrl || '';
     document.getElementById("brandIcon").src = s.icon || "";
     api.setMounted && api.setMounted();
     renderTabs();

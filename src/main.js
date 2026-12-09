@@ -547,7 +547,11 @@ const HARNESS_UI_CSS = [
   '[data-slot="conversation.input.permission"] > * { display: none !important; }',
   'button[aria-label="More conversation views"] { display: none !important; }',
   'button[aria-label="More actions"] { display: none !important; }',
-  'button[aria-label="Open right sidebar"] { display: none !important; }'
+  'button[aria-label="Open right sidebar"] { display: none !important; }',
+  '[data-slot="conversation.composer.dock"] { display: none !important; }',
+  '[data-composer-card] { padding: 6px 8px !important; }',
+  '[data-composer-input] { min-height: 22px !important; padding: 2px 8px 0 14px !important; }',
+  '[data-composer-card] > :last-child { height: 30px !important; min-height: 30px !important; }'
 ].join('\n');
 
 function harnessUiScript() {
@@ -1029,10 +1033,16 @@ function saveUiState() {
   writeJson(tabsFile(), { tabs: uiState.tabs, activeId: uiState.activeId });
 }
 
+function activeConnUrl() {
+  const tab = uiState && uiState.tabs.find((t) => t.id === uiState.activeId);
+  const conn = tab && tab.connId ? store().items.find((i) => i.id === tab.connId) : null;
+  return conn ? String(conn.url || '') : '';
+}
+
 function broadcastTabs() {
   const wc = shellWC();
   if (!wc || !uiState) return;
-  wc.send('ui:tabs', { tabs: uiState.tabs, activeId: uiState.activeId });
+  wc.send('ui:tabs', { tabs: uiState.tabs, activeId: uiState.activeId, connUrl: activeConnUrl() });
 }
 
 function applyActiveTab() {
@@ -1044,6 +1054,7 @@ function registerTabIpc() {
   ipcMain.handle('ui:getState', () => ({
     tabs: uiState.tabs,
     activeId: uiState.activeId,
+    connUrl: activeConnUrl(),
     icon: CONNECTION_ICON_DATA_URL
   }));
 
