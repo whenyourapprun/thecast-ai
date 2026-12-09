@@ -7,7 +7,7 @@
  * Linux: replace the AppImage and relaunch.
  */
 
-const { app, dialog, shell } = require('electron');
+const { app, dialog, shell, Notification } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -151,69 +151,109 @@ function installLinux(file) {
   app.quit();
 }
 
+let busy = false;
+let failedVersion = '';
+
+function notify(title, body) {
+  try { new Notification({ title, body, silent: true }).show(); } catch { /* unsupported */ }
+}
+
 async function check(interactive) {
   if (!app.isPackaged) {
     if (interactive) dialog.showMessageBox({ type: 'info', message: '개발 모드에서는 업데이트를 확인할 수 없습니다.' });
     return;
   }
-  let release;
+  if (process.platform === 'linux' && !process.env.APPIMAGE) {
+    if (interactive) {
+      dialog.showMessageBox({
+        type: 'info',
+        message: '이 설치 방식(.deb)은 자동 업데이트를 지원하지 않습니다.',
+        detail: '다운로드 페이지에서 새 버전을 설치해 주세요.',
+        buttons: ['확인', '다운로드 페이지 열기'],
+        defaultId: 0,
+        cancelId: 0
+      }).then((r) => {
+        if (r.response === 1) shell.openExternal('https://github.com/whenyourapprun/thecast-ai-download/releases/latest');
+      });
+    }
+    return;
+  }
+  if (busy) return;
+  busy = true;
+  let latest = '';
   try {
-    const res = await fetch(API, { headers: { 'User-Agent': APP_NAME, Accept: 'application/vnd.github+json' } });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    release = await res.json();
-  } catch (err) {
-    if (interactive) dialog.showMessageBox({ type: 'error', message: '업데이트 확인 실패', detail: err.message });
-    return;
-  }
+    let release;
+    try {
+      const res = await fetch(API, { headers: { 'User-Agent': APP_NAME, Accept: 'application/vnd.github+json' } });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      release = await res.json();
+    } catch (err) {
+      logUpdate('check failed: ' + err.message);
+      if (interactive) dialog.showMessageBox({ type: 'error', message: '업데이트 확인 실패', detail: err.message });
+      return;
+    }
 
-  const latest = String(release.tag_name || '').replace(/^v/, '');
-  const current = app.getVersion();
-  if (!isNewer(latest, current)) {
-    if (interactive) dialog.showMessageBox({ type: 'info', message: '최신 버전입니다.', detail: APP_NAME + ' ' + current });
-    return;
-  }
+    latest = String(release.tag_name || '').replace(/^v/, '');
+    const current = app.getVersion();
+    if (!isNewer(latest, current)) {
+      if (interactive) dialog.showMessageBox({ type: 'info', message: '최신 버전입니다.', detail: APP_NAME + ' ' + current });
+      return;
+    }
+    if (!interactive && failedVersion === latest) return;
 
-  const asset = pickAsset(release, latest);
-  if (!asset) {
-    if (interactive) dialog.showMessageBox({ type: 'error', message: '이 운영체제용 업데이트 파일이 없습니다.', detail: release.html_url || '' });
-    return;
-  }
+    const asset = pickAsset(release, latest);
+    if (!asset) {
+      if (interactive) dialog.showMessageBox({ type: 'error', message: '이 운영체제용 업데이트 파일이 없습니다.', detail: release.html_url || '' });
+      return;
+    }
 
-  const answer = await dialog.showMessageBox({
-    type: 'question',
-    title: '업데이트',
-    message: APP_NAME + ' ' + latest + ' 사용 가능',
-    detail: '지금 다운로드하고 재시작할까요?',
-    buttons: ['지금 업데이트', '나중에'],
-    defaultId: 0,
-    cancelId: 1
-  });
-  if (answer.response !== 0) return;
+    if (interactive) {
+      const answer = await dialog.showMessageBox({
+        type: 'question',
+        title: '업데이트',
+        message: APP_NAME + ' ' + latest + ' 사용 가능',
+        detail: '지금 다운로드하고 재시작할까요?',
+        buttons: ['지금 업데이트', '나중에'],
+        defaultId: 0,
+        cancelId: 1
+      });
+      if (answer.response !== 0) return;
+    } else {
+      notify(APP_NAME, latest + ' 업데이트 설치를 위해 재시작합니다.');
+      await new Promise((r) => setTimeout(r, 1200));
+    }
 
-  try {
     const dest = path.join(os.tmpdir(), asset.name);
+    logUpdate('downloading ' + latest + ' (' + asset.name + ')');
     await download(asset.browser_download_url, dest);
+
     if (process.platform === 'darwin') installMac(dest);
     else if (process.platform === 'win32') installWin(dest);
     else installLinux(dest);
   } catch (err) {
+    failedVersion = latest || failedVersion;
     logUpdate('update failed: ' + err.message);
-    dialog.showMessageBox({
-      type: 'error',
-      message: '업데이트 실패',
-      detail: err.message + chr(92) + 'n' + chr(92) + 'n' + '다운로드 페이지에서 새 버전을 직접 설치할 수 있습니다.',
-      buttons: ['확인', '다운로드 페이지 열기'],
-      defaultId: 0,
-      cancelId: 0
-    }).then((r) => {
-      if (r.response === 1) shell.openExternal('https://github.com/whenyourapprun/thecast-ai-download/releases/latest');
-    });
+    {
+      dialog.showMessageBox({
+        type: 'error',
+        message: '업데이트 실패',
+        detail: err.message,
+        buttons: ['확인', '다운로드 페이지 열기'],
+        defaultId: 0,
+        cancelId: 0
+      }).then((r) => {
+        if (r.response === 1) shell.openExternal('https://github.com/whenyourapprun/thecast-ai-download/releases/latest');
+      });
+    }
+  } finally {
+    busy = false;
   }
 }
 
 function setupUpdater() {
   if (!app.isPackaged) return;
   setTimeout(() => { check(false).catch(() => {}); }, 8000);
+  setInterval(() => { check(false).catch(() => {}); }, 30 * 60 * 1000);
 }
 
 module.exports = { setupUpdater, check };
