@@ -574,6 +574,67 @@ async function applyHarnessUi(wc) {
   }
 }
 
+/* Copy DSH user settings from the LLM harness to the DeepSeek view. */
+function apiBaseFor(url) {
+  return /\/harness\//i.test(String(url || '')) ? '/harness/api' : '/api';
+}
+
+function harnessWebContents() {
+  for (const view of dshViews.values()) {
+    try {
+      if (/llm\.blacksmithio\.com\/harness/i.test(view.webContents.getURL())) return view.webContents;
+    } catch { /* gone */ }
+  }
+  return null;
+}
+
+async function readHarnessSettings() {
+  const wc = harnessWebContents();
+  if (!wc) return null;
+  const base = apiBaseFor(wc.getURL());
+  const expr = 'fetch(' + JSON.stringify(base + '/settings/describe') + ',{method:"POST",headers:{"content-type":"application/json"},' +
+    'body:JSON.stringify({type:"client-request",rpcId:"thecast-read",method:"settings/describe",payload:{args:{}}})})' +
+    '.then(function(r){return r.json();})';
+  try { return await wc.executeJavaScript(expr); } catch { return null; }
+}
+
+async function applyHarnessSettings(targetWc, opts) {
+  const options = opts || {};
+  if (!targetWc || !/deepseek\.blacksmithio\.com/i.test(targetWc.getURL())) return { ok: 0, total: 0 };
+  const doc = await readHarnessSettings();
+  const value = doc && doc.result && doc.result.ok ? doc.result.value : null;
+  const namespaces = (value && value.namespaces) || [];
+  const patches = namespaces
+    .filter((n) => n && n.user && Object.keys(n.user).length > 0 && !(n.secrets && n.secrets.length))
+    .map((n) => ({ ns: n.ns, patch: n.user }));
+  if (!patches.length) return { ok: 0, total: 0 };
+
+  const primary = apiBaseFor(targetWc.getURL());
+  const alt = primary === '/api' ? '/harness/api' : '/api';
+  const updateScript = (base) => '(async function(){var list=' + JSON.stringify(patches) + ';var ok=0;' +
+    'for(var i=0;i<list.length;i++){try{' +
+    'var r=await fetch(' + JSON.stringify(base + '/settings/update') + ',{method:"POST",headers:{"content-type":"application/json"},' +
+    'body:JSON.stringify({type:"client-request",rpcId:"thecast-w"+i,method:"settings/update",payload:{args:{ns:list[i].ns,patch:list[i].patch}}})});' +
+    'var j=await r.json();if(j&&j.result&&j.result.ok)ok++;}catch(e){}}return ok;})()';
+  try {
+    let ok = Number(await targetWc.executeJavaScript(updateScript(primary))) || 0;
+    if (ok === 0) ok = Number(await targetWc.executeJavaScript(updateScript(alt))) || 0;
+    if (options.reload && ok > 0) targetWc.reload();
+    return { ok, total: patches.length };
+  } catch {
+    return { ok: 0, total: patches.length };
+  }
+}
+
+function deepseekWebContents() {
+  for (const view of dshViews.values()) {
+    try {
+      if (/deepseek\.blacksmithio\.com/i.test(view.webContents.getURL())) return view.webContents;
+    } catch { /* gone */ }
+  }
+  return null;
+}
+
 function wireView(view, tabId) {
   const wc = view.webContents;
 
@@ -620,6 +681,9 @@ function wireView(view, tabId) {
     applyHarnessUi(wc);
     persistAuthCookies(wc);
     setTimeout(() => persistAuthCookies(wc), 4000);
+    if (/deepseek\.blacksmithio\.com/i.test(wc.getURL())) {
+      setTimeout(() => { applyHarnessSettings(wc).catch(() => {}); }, 2500);
+    }
   });
 
   wc.on('did-fail-load', (_event, code, description, failedUrl, isMainFrame) => {
@@ -987,7 +1051,9 @@ function buildMenu() {
         { label: 'Mac 제어 서버 중지', click: () => { stopControl(); } },
         { label: 'Mac 제어 LAN 공개 (0.0.0.0)', click: () => { saveControlConfig({ bind: '0.0.0.0' }); macControl.stop(); startControl().then(() => showControlInfo()).catch((err) => dialog.showMessageBox({ type: 'error', message: 'LAN 공개 실패', detail: err.message })); } },
         { label: 'Mac 제어 터널 시작', click: async () => { try { const r = await macControl.startTunnel(controlConfig().cloudflared || undefined); dialog.showMessageBox({ type: 'info', message: '터널 준비 완료', detail: r.url }); } catch (err) { dialog.showMessageBox({ type: 'error', message: '터널 시작 실패', detail: err.message }); } } },
-        { label: 'Mac 제어 정보', click: () => { showControlInfo(); } }
+        { label: 'Mac 제어 정보', click: () => { showControlInfo(); } },
+        { type: 'separator' },
+        { label: 'LLM 설정을 DeepSeek로 동기화', click: async () => { const wc = deepseekWebContents(); if (!wc) return dialog.showMessageBox({ type: 'info', message: 'DeepSeek 탭을 먼저 연결해 주세요.' }); const r = await applyHarnessSettings(wc, { reload: true }); dialog.showMessageBox({ type: 'info', message: '설정 동기화', detail: r.ok + ' / ' + r.total + ' 항목 적용' }); } }
       ]
     },
     {
