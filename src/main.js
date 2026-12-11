@@ -908,7 +908,9 @@ function loadUrl(url, token) {
 /* Add the login-free local connection only where a local dsh web is actually reachable. */
 async function ensureLocalConnection() {
   const s = store();
-  const isLocal = (item) => /^https?:\/\/(127\.0\.0\.1|localhost):3080\/?$/i.test(String(item.url || ''));
+  const isLocal = (item) => (item.kind === 'local'
+    ? String(item.host || '') === '127.0.0.1' && Number(item.port) === 3080
+    : /^https?:\/\/(127\.0\.0\.1|localhost):3080\/?$/i.test(String(item.url || '')));
   const dropAuto = () => {
     const before = s.items.length;
     s.items = s.items.filter((item) => !(isLocal(item) && item.autoLocal === true));
@@ -925,8 +927,15 @@ async function ensureLocalConnection() {
     reachable = Boolean(result && result.state === 'up');
   } catch { reachable = false; }
   if (!reachable) return dropAuto();
-  if (!s.items.some(isLocal)) {
-    s.items.push(normalizeConnection({ id: 'local-dsh', kind: 'remote', name: '로컬 (로그인 없음)', url: 'http://127.0.0.1:3080', autoLocal: true }));
+  const existing = s.items.find(isLocal);
+  if (!existing) {
+    s.items.push(normalizeConnection({ id: 'local-dsh', kind: 'local', name: '로컬', host: '127.0.0.1', port: 3080, autoStart: false, autoLocal: true }));
+    persistStore();
+    buildMenu();
+  } else if (existing.kind !== 'local' || existing.name !== '로컬') {
+    const converted = normalizeConnection({ id: existing.id, kind: 'local', name: '로컬', host: '127.0.0.1', port: 3080, autoStart: false, autoLocal: true });
+    s.items[s.items.indexOf(existing)] = converted;
+    if (s.lastUsedId === existing.id) s.lastUsedId = converted.id;
     persistStore();
     buildMenu();
   }
@@ -972,12 +981,7 @@ async function connectById(id, opts) {
   if (conn.kind === 'remote') {
     if (!/^https?:\/\//i.test(conn.url)) throw new Error('원격 서버 URL 은 http:// 또는 https:// 로 시작해야 합니다.');
     progress('원격 서버에 연결하는 중… (' + conn.url + ')');
-    let target = conn.url.replace(/\/+$/, '') + '/';
-    if (process.platform === 'linux' && /^https?:\/\/(127\.0\.0\.1|localhost):3080\/?$/i.test(conn.url)) {
-      const launch = localWebToken();
-      if (launch) target += '?token=' + launch;
-    }
-    await loadUrl(target, token);
+    await loadUrl(conn.url.replace(/\/+$/, '') + '/', token);
     return;
   }
 
