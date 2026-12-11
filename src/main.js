@@ -14,7 +14,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const http = require('node:http');
 const crypto = require('node:crypto');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 
 const updater = require('./updater');
 const macControl = require('./control');
@@ -130,6 +130,17 @@ function store() {
       lastUsedId: saved.lastUsedId || saved.items[0].id,
       items: saved.items.map(normalizeConnection)
     };
+    if (process.platform === 'linux' && !storeCache.items.some((i) => /127\.0\.0\.1:3080/.test(String(i.url || '')))) {
+      storeCache.items.push(normalizeConnection({ id: 'local-dsh', kind: 'remote', name: '로컬 (로그인 없음)', url: 'http://127.0.0.1:3080' }));
+    }
+    if (process.platform === 'linux' && saved.localDefaultApplied !== true) {
+      const local = storeCache.items.find((i) => /127\.0\.0\.1:3080/.test(String(i.url || '')));
+      if (local) {
+        storeCache.lastUsedId = local.id;
+        storeCache.autoConnect = true;
+        storeCache.localDefaultApplied = true;
+      }
+    }
     for (const item of storeCache.items) {
       if (/THECAST\s*AI.*DSH/i.test(item.name) || /DSH\s*UI/i.test(item.name) || /THECAST\s*하네스/i.test(item.name)) {
         item.name = 'LLM';
@@ -164,7 +175,10 @@ function store() {
   /* First run: remote-first. The hosted servers need no local dsh install. */
   const legacy = readJson(prefsFile()) || {};
   const items = DEFAULT_CONNECTIONS.map((seed) => normalizeConnection(seed));
-  let lastUsedId = 'harness';
+  if (process.platform === 'linux') {
+    items.push(normalizeConnection({ id: 'local-dsh', kind: 'remote', name: '로컬 (로그인 없음)', url: 'http://127.0.0.1:3080' }));
+  }
+  let lastUsedId = process.platform === 'linux' ? 'local-dsh' : 'harness';
 
   if (legacy.serverUrl) {
     const remote = normalizeConnection({ name: '원격 서버', kind: 'remote', url: legacy.serverUrl });
@@ -860,6 +874,21 @@ async function failConnect(message) {
   mainWindow.setTitle(APP_NAME + ' — 연결 실패');
 }
 
+let cachedLocalToken = '';
+
+/* DSH web requires a per-process launch token; read the current one from the service journal. */
+function localWebToken() {
+  if (cachedLocalToken) return cachedLocalToken;
+  try {
+    const out = execFileSync('/bin/bash', ['-lc',
+      "journalctl --user -u dsh-web --no-pager -n 4000 2>/dev/null | grep -o 'token=[A-Za-z0-9_-]*' | tail -1"
+    ], { timeout: 5000, encoding: 'utf8' });
+    const m = String(out || '').trim().match(/token=([A-Za-z0-9_-]+)/);
+    if (m) cachedLocalToken = m[1];
+  } catch { /* ignore */ }
+  return cachedLocalToken;
+}
+
 function loadUrl(url, token) {
   return new Promise((resolve, reject) => {
     const win = mainWindow;
@@ -919,7 +948,12 @@ async function connectById(id, opts) {
   if (conn.kind === 'remote') {
     if (!/^https?:\/\//i.test(conn.url)) throw new Error('원격 서버 URL 은 http:// 또는 https:// 로 시작해야 합니다.');
     progress('원격 서버에 연결하는 중… (' + conn.url + ')');
-    await loadUrl(conn.url.replace(/\/+$/, '') + '/', token);
+    let target = conn.url.replace(/\/+$/, '') + '/';
+    if (process.platform === 'linux' && /^https?:\/\/(127\.0\.0\.1|localhost):3080\/?$/i.test(conn.url)) {
+      const launch = localWebToken();
+      if (launch) target += '?token=' + launch;
+    }
+    await loadUrl(target, token);
     return;
   }
 
