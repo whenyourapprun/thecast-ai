@@ -108,6 +108,7 @@ function normalizeConnection(input) {
     conn.trustedHosts = Array.isArray(source.trustedHosts) ? source.trustedHosts.map(String) : [];
     conn.extraArgs = Array.isArray(source.extraArgs) ? source.extraArgs.map(String) : [];
   }
+  if (source.autoLocal === true) conn.autoLocal = true;
   return conn;
 }
 
@@ -130,17 +131,7 @@ function store() {
       lastUsedId: saved.lastUsedId || saved.items[0].id,
       items: saved.items.map(normalizeConnection)
     };
-    if (process.platform === 'linux' && !storeCache.items.some((i) => /127\.0\.0\.1:3080/.test(String(i.url || '')))) {
-      storeCache.items.push(normalizeConnection({ id: 'local-dsh', kind: 'remote', name: '로컬 (로그인 없음)', url: 'http://127.0.0.1:3080' }));
-    }
-    if (process.platform === 'linux' && saved.localDefaultApplied !== true) {
-      const local = storeCache.items.find((i) => /127\.0\.0\.1:3080/.test(String(i.url || '')));
-      if (local) {
-        storeCache.lastUsedId = local.id;
-        storeCache.autoConnect = true;
-        storeCache.localDefaultApplied = true;
-      }
-    }
+
     for (const item of storeCache.items) {
       if (/THECAST\s*AI.*DSH/i.test(item.name) || /DSH\s*UI/i.test(item.name) || /THECAST\s*하네스/i.test(item.name)) {
         item.name = 'LLM';
@@ -175,10 +166,7 @@ function store() {
   /* First run: remote-first. The hosted servers need no local dsh install. */
   const legacy = readJson(prefsFile()) || {};
   const items = DEFAULT_CONNECTIONS.map((seed) => normalizeConnection(seed));
-  if (process.platform === 'linux') {
-    items.push(normalizeConnection({ id: 'local-dsh', kind: 'remote', name: '로컬 (로그인 없음)', url: 'http://127.0.0.1:3080' }));
-  }
-  let lastUsedId = process.platform === 'linux' ? 'local-dsh' : 'harness';
+  let lastUsedId = 'harness';
 
   if (legacy.serverUrl) {
     const remote = normalizeConnection({ name: '원격 서버', kind: 'remote', url: legacy.serverUrl });
@@ -917,6 +905,42 @@ function loadUrl(url, token) {
   });
 }
 
+/* Add the login-free local connection only where a local dsh web is actually reachable. */
+async function ensureLocalConnection() {
+  const s = store();
+  const isLocal = (item) => /^https?:\/\/(127\.0\.0\.1|localhost):3080\/?$/i.test(String(item.url || ''));
+  const dropAuto = () => {
+    const before = s.items.length;
+    s.items = s.items.filter((item) => !(isLocal(item) && item.autoLocal === true));
+    if (s.items.length !== before) {
+      if (s.lastUsedId && !s.items.some((i) => i.id === s.lastUsedId)) s.lastUsedId = s.items[0] ? s.items[0].id : '';
+      persistStore();
+      buildMenu();
+    }
+  };
+  if (process.platform !== 'linux') return dropAuto();
+  let reachable = false;
+  try {
+    const result = await probe('127.0.0.1', 3080);
+    reachable = Boolean(result && result.state === 'up');
+  } catch { reachable = false; }
+  if (!reachable) return dropAuto();
+  if (!s.items.some(isLocal)) {
+    s.items.push(normalizeConnection({ id: 'local-dsh', kind: 'remote', name: '로컬 (로그인 없음)', url: 'http://127.0.0.1:3080', autoLocal: true }));
+    persistStore();
+    buildMenu();
+  }
+  if (s.localDefaultApplied !== true) {
+    const local = s.items.find(isLocal);
+    if (local) {
+      s.lastUsedId = local.id;
+      s.autoConnect = true;
+      s.localDefaultApplied = true;
+      persistStore();
+    }
+  }
+}
+
 async function connectById(id, opts) {
   const options = opts || {};
   const s = store();
@@ -1316,6 +1340,7 @@ if (!gotLock) {
     updater.setupUpdater();
     if (controlConfig().enabled) startControl().catch((err) => console.error('[control]', err.message));
 
+    await ensureLocalConnection();
     const s = store();
     const autoId = s.lastUsedId && s.items.some((item) => item.id === s.lastUsedId)
       ? s.lastUsedId
