@@ -1,5 +1,8 @@
 (function () {
   function fix() {
+    /* 세션 헤더(Sessions 라벨·검색·정렬·새 워크스페이스)와 계정 메뉴(More)는 쓰지 않는다 */
+    document.querySelectorAll('[class*="sectionHeader"], [class*="searchButton"]').forEach(function (el) { el.style.display = 'none'; });
+    document.querySelectorAll('button[aria-label="Search sessions"], button[aria-label="Add workspace"], button[aria-label="Account menu"]').forEach(function (el) { el.style.display = 'none'; });
     document.querySelectorAll('span.wSkVaW_tabLabel').forEach(function (s) {
       if (s.textContent === 'Chat') s.textContent = '보고';
       else if (s.textContent === 'Trajectory') s.textContent = '작업';
