@@ -22,6 +22,7 @@ jobs:
             dist/*.AppImage
             dist/*.deb
             dist/*.tar.gz
+            dist/*.blockmap
             dist/latest-linux.yml
 
   windows:
@@ -38,6 +39,7 @@ jobs:
           name: thecast-ai-windows
           path: |
             dist/*.exe
+            dist/*.blockmap
             dist/latest.yml
 
   macos:
@@ -55,4 +57,5 @@ jobs:
           path: |
             dist/*.dmg
             dist/*.zip
+            dist/*.blockmap
             dist/latest-mac.yml
