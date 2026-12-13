@@ -12,6 +12,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawn } = require('node:child_process');
+const { Readable } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 
 const REPO = 'whenyourapprun/thecast-ai-download';
 const API = 'https://api.github.com/repos/' + REPO + '/releases/latest';
@@ -45,24 +47,24 @@ function pickAsset(release, version) {
 }
 
 async function download(url, dest) {
-  const res = await fetch(url, { headers: { 'User-Agent': APP_NAME } });
-  if (!res.ok) throw new Error('다운로드 실패 (' + res.status + ')');
-  const file = fs.createWriteStream(dest);
-  const reader = res.body.getReader();
-  await new Promise((resolve, reject) => {
-    file.on('error', reject);
-    (async () => {
-      try {
-        for (;;) {
-          const chunk = await reader.read();
-          if (chunk.done) break;
-          file.write(Buffer.from(chunk.value));
-        }
-        file.end();
-        resolve();
-      } catch (err) { reject(err); }
-    })();
-  });
+  let lastError = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const res = await fetch(url, { headers: { 'User-Agent': APP_NAME, Accept: 'application/octet-stream' } });
+      if (!res.ok) throw new Error('다운로드 실패 (' + res.status + ')');
+      const total = Number(res.headers.get('content-length') || 0);
+      // 스트림이 디스크에 완전히 기록된 뒤에 resolve 해야 한다.
+      await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(dest));
+      const size = fs.statSync(dest).size;
+      if (!size || (total && size !== total)) throw new Error('다운로드 크기 불일치 (' + size + '/' + total + ')');
+      return;
+    } catch (err) {
+      lastError = err;
+      try { fs.rmSync(dest, { force: true }); } catch { /* ignore */ }
+      if (attempt < 2) await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+  throw new Error('다운로드 실패: ' + (lastError && lastError.message));
 }
 
 function bundlePath() {
@@ -85,7 +87,12 @@ function logUpdate(message) {
 
 function installMac(zipPath) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'thecast-upd-'));
-  execFileSync('ditto', ['-x', '-k', zipPath, work], { stdio: 'ignore' });
+  try {
+    execFileSync('ditto', ['-x', '-k', zipPath, work], { stdio: ['ignore', 'ignore', 'pipe'] });
+  } catch (err) {
+    const detail = (err.stderr ? err.stderr.toString() : '').trim() || err.message;
+    throw new Error('압축 해제 실패: ' + detail + ' (zip: ' + fs.statSync(zipPath).size + ' bytes)');
+  }
   const entry = fs.readdirSync(work).find((name) => name.endsWith('.app'));
   if (!entry) throw new Error('업데이트 앱을 찾지 못했습니다.');
   const newApp = path.join(work, entry);
