@@ -34,10 +34,11 @@
       if (wrap && (wrap.textContent || '').trim() === t) wrap.style.display = 'none';
       else el.style.display = 'none';
     });
-    applyHidden();
+    if (!hasSessionMenu) applyHidden();
   }
 
-  /* right-click delete for session rows */
+  // Newer servers own the rename/delete menu and filter hidden sessions.
+  var hasSessionMenu = !!document.getElementById('sessionMenu');
   var hiddenKey = 'thecast.hiddenSessions';
   function readHidden() {
     try { return JSON.parse(localStorage.getItem(hiddenKey) || '[]'); } catch (e) { return []; }
@@ -83,7 +84,7 @@
     m.style.left = Math.min(x, window.innerWidth - rect.width - 8) + 'px';
     m.style.top = Math.min(y, window.innerHeight - rect.height - 8) + 'px';
   }
-  document.addEventListener('contextmenu', function (e) {
+  function openLegacyMenu(e) {
     var row = e.target && e.target.closest ? e.target.closest('[role="treeitem"]') : null;
     if (!row) return;
     var id = sessionIdOf(row);
@@ -91,9 +92,12 @@
     e.preventDefault();
     e.stopPropagation();
     showMenu(e.clientX, e.clientY, row, id);
-  }, true);
-  document.addEventListener('click', closeMenu, true);
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeMenu(); });
+  }
+  if (!hasSessionMenu) {
+    document.addEventListener('contextmenu', openLegacyMenu, true);
+    document.addEventListener('click', closeMenu, true);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeMenu(); });
+  }
   fix();
   if (!window.__thecastHarnessObserver) {
     window.__thecastHarnessObserver = new MutationObserver(fix);
