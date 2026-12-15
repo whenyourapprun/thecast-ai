@@ -13,18 +13,16 @@
   #tabbar .brand{display:flex;align-items:center;gap:8px;margin-right:10px;font-weight:800;letter-spacing:.12em;font-size:12px;color:var(--text);-webkit-app-region:no-drag;}
   #tabbar .brand img{width:22px;height:22px;border-radius:5px;}
   #tabs{display:flex;align-items:center;gap:4px;flex:1 1 auto;overflow:hidden;}
-  .tab{display:flex;align-items:center;gap:6px;max-width:240px;padding:6px 10px;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;border:1px solid transparent;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px;-webkit-app-region:no-drag;}
+  .tab{display:flex;align-items:center;gap:6px;max-width:240px;padding:6px 10px;border-radius:8px;background:transparent;color:var(--muted);border:1px solid transparent;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px;-webkit-app-region:no-drag;}
   .tab:hover{background:rgba(189,147,249,.10);color:var(--text);}
   .tab.active{background:rgba(189,147,249,.18);border-color:rgba(189,147,249,.45);color:var(--text);}
   .tab .dot{width:6px;height:6px;border-radius:50%;background:var(--cyan);flex:0 0 auto;}
-  .tab .x{opacity:.5;font-size:14px;line-height:1;}
-  .tab .x:hover{opacity:1;color:var(--red);}
-  #meta{display:flex;align-items:center;gap:8px;-webkit-app-region:no-drag;}
-  .peak{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:999px;font-size:11.5px;border:1px solid transparent;white-space:nowrap;}
-  .peak.peak-on{color:#ffb86c;border-color:rgba(255,184,108,.45);background:rgba(255,184,108,.12);}
-  .peak.peak-off{color:#50fa7b;border-color:rgba(80,250,123,.45);background:rgba(80,250,123,.1);}
   #content{position:relative;flex:1 1 auto;min-height:0;}
   #dsh-slot{position:absolute;inset:0;}
+  #apiBalance:not([hidden]){display:flex;align-items:center;gap:9px;margin-right:6px;font-size:12px;color:#b5b9ce;-webkit-app-region:no-drag;}
+  #apiBalance select,#apiBalance button{font:inherit;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--text);padding:5px 9px;cursor:pointer;}
+  #apiBalance button{color:var(--cyan);font-variant-numeric:tabular-nums;}
+  #apiBalance :is(select,button):hover{border-color:var(--cyan);}
 </style>
 </head>
 <body>
@@ -32,65 +30,49 @@
   <div id="tabbar">
     <div class="brand"><img id="brandIcon" alt="" /><span>THECAST-AI</span></div>
     <div id="tabs"></div>
-    <div id="meta"><span id="peak" class="peak" title=""></span></div>
+    <div id="apiBalance" hidden>
+      <label for="apiAccount">API</label>
+      <select id="apiAccount" aria-label="잔액 조회 계정" title="잔액 조회용 · 대화 모델은 변경되지 않습니다">
+        <option value="openai">OpenAI</option>
+        <option value="openai-thecast">THECAST</option>
+      </select>
+      <span>예상 잔액</span>
+      <button id="amount" title="기준 잔액 입력 또는 수정" aria-live="polite"></button>
+    </div>
   </div>
   <div id="content"><div id="dsh-slot"></div></div>
 </div>
 <script>
-  var api = window.thecast || {};
-  var state = { tabs: [], activeId: null, connUrl: '' };
-  var tabsEl = document.getElementById("tabs");
-
-  function el(tag, cls, text){ var n=document.createElement(tag); if(cls) n.className=cls; if(text!=null) n.textContent=text; return n; }
-
-  function renderTabs(){
-    tabsEl.textContent = "";
-    state.tabs.forEach(function(t){
-      var b = el("div", "tab" + (t.id===state.activeId?" active":""));
-      b.appendChild(el("span","dot"));
-      b.appendChild(el("span", null, t.title));
-      if (state.tabs.length > 1) {
-        var x = el("span","x","×");
-        x.onclick = function(e){ e.stopPropagation(); api.closeTab(t.id); };
-        b.appendChild(x);
-      }
-      b.onclick = function(){ api.selectTab(t.id); };
-      tabsEl.appendChild(b);
-    });
+  const picker = document.getElementById('apiAccount');
+  const amount = document.getElementById('amount');
+  const usd = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD'});
+  let values, preferred = localStorage.getItem('balanceAccount') || 'openai-thecast';
+  function renderBalances(data) {
+    values = data;
+    const ids = Object.keys(data);
+    document.getElementById('apiBalance').hidden = !ids.length;
+    if (!ids.length) return;
+    for (const option of picker.options) option.disabled = !ids.includes(option.value);
+    picker.value = ids.includes(preferred) ? preferred : ids[0];
+    const value = data[picker.value];
+    amount.textContent = value === null ? '잔액 입력' : usd.format(value);
   }
-
-  function peakState(){
-    var now = new Date();
-    var day = now.getUTCDay();
-    var mins = now.getUTCHours() * 60 + now.getUTCMinutes();
-    var weekday = day >= 1 && day <= 5;
-    var peak = weekday && ((mins >= 60 && mins < 240) || (mins >= 360 && mins < 600));
-    return { peak: peak, label: peak ? '피크' : '할인' };
-  }
-
-  function renderPeak(){
-    var el = document.getElementById('peak');
-    if (!el) return;
-    if (!/deepseek\.blacksmithio\.com/i.test(state.connUrl || '')) {
-      el.style.display = 'none';
-      return;
-    }
-    el.style.display = '';
-    var st = peakState();
-    el.className = 'peak ' + (st.peak ? 'peak-on' : 'peak-off');
-    el.textContent = (st.peak ? '☀️' : '🌙') + ' ' + st.label;
-    el.title = '딥시크 요금 구간 (UTC 기준)\n피크: 월~금 01:00-04:00, 06:00-10:00 UTC\n그 외/주말/중국 공휴일: 할인\n지금(UTC): ' + new Date().toISOString().slice(11,16) + ' → ' + st.label;
-  }
-  renderPeak();
-  setInterval(renderPeak, 60000);
-
-  if (api.onTabs) api.onTabs(function(next){ state.tabs = next.tabs; state.activeId = next.activeId; state.connUrl = next.connUrl || ''; renderTabs(); renderPeak(); });
-
-  api.getState().then(function(s){
-    state.tabs = s.tabs; state.activeId = s.activeId; state.connUrl = s.connUrl || '';
-    document.getElementById("brandIcon").src = s.icon || "";
-    api.setMounted && api.setMounted();
-    renderTabs();
+  picker.onchange = () => {
+    preferred = picker.value;
+    localStorage.setItem('balanceAccount', preferred);
+    renderBalances(values);
+  };
+  amount.onclick = () => window.thecast.editBalance(picker.value);
+  window.thecast.onBalances(renderBalances);
+  window.thecast.getState().then(function (s) {
+    if (!values) renderBalances(s.balances);
+    document.getElementById('brandIcon').src = s.icon;
+    const tab = document.createElement('div');
+    tab.className = 'tab active';
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    tab.append(dot, s.tabs[0].title);
+    document.getElementById('tabs').appendChild(tab);
   });
 </script>
 </body>

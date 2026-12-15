@@ -1,8 +1,8 @@
 {
   "name": "thecast-ai",
   "productName": "THECAST-AI",
-  "version": "1.0.36",
-  "description": "THECAST-AI — DeepSeek Harness desktop application (Linux / Windows / macOS)",
+  "version": "2.0.7",
+  "description": "THECAST-AI — OpenCode desktop application for OpenAI and Ollama (Linux / Windows / macOS)",
   "main": "src/main.js",
   "author": {
     "name": "THECAST",
@@ -12,7 +12,8 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "check": "node --check src/main.js && node --check src/preload.js",
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/shell-preload.js",
+    "test": "node --test test/*.test.js",
     "dist": "electron-builder --publish never",
     "dist:linux": "electron-builder --linux AppImage deb tar.gz --publish never",
     "dist:win": "electron-builder --win nsis portable --publish never",
@@ -53,12 +54,12 @@
       "executableName": "thecast-ai",
       "icon": "build/icon.png",
       "synopsis": "THECAST-AI desktop app",
-      "description": "THECAST-AI — a desktop application for DeepSeek Harness.",
+      "description": "THECAST-AI — a desktop client for OpenCode with OpenAI and Ollama.",
       "desktop": {
         "entry": {
           "Name": "THECAST-AI",
           "Comment": "THECAST-AI 데스크톱 앱",
-          "Keywords": "ai;deepseek;harness;thecast;",
+          "Keywords": "ai;opencode;openai;thecast;",
           "StartupWMClass": "thecast-ai"
         }
       },

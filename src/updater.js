@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawn } = require('node:child_process');
+const { createHash } = require('node:crypto');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 
@@ -40,23 +41,30 @@ function pickAsset(release, version) {
   const find = (name) => assets.find((a) => a.name === name);
   if (process.platform === 'darwin') {
     const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
-    return find('THECAST-AI-' + version + (arch === 'arm64' ? '-arm64' : '') + '-mac.zip') || find('THECAST-AI-' + version + '-arm64-mac.zip');
+    return find('THECAST-AI-' + version + (arch === 'arm64' ? '-arm64' : '') + '-mac.zip');
   }
   if (process.platform === 'win32') return find('THECAST-AI-Setup-' + version + '.exe');
-  return find('THECAST-AI-' + version + '.AppImage');
+  return process.arch === 'x64' ? find('THECAST-AI-' + version + '.AppImage') : undefined;
 }
 
-async function download(url, dest) {
+async function download(asset, dest) {
+  const url = asset.browser_download_url;
+  if (!/^sha256:[a-f0-9]{64}$/.test(asset.digest || '') || !Number.isSafeInteger(asset.size) || asset.size <= 0) {
+    throw new Error('릴리스 파일의 크기 또는 SHA-256 정보가 없습니다.');
+  }
   let lastError = null;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const res = await fetch(url, { headers: { 'User-Agent': APP_NAME, Accept: 'application/octet-stream' } });
+      const res = await fetch(url, { signal: AbortSignal.timeout(600000), headers: { 'User-Agent': APP_NAME, Accept: 'application/octet-stream' } });
       if (!res.ok) throw new Error('다운로드 실패 (' + res.status + ')');
       const total = Number(res.headers.get('content-length') || 0);
       // 스트림이 디스크에 완전히 기록된 뒤에 resolve 해야 한다.
       await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(dest));
       const size = fs.statSync(dest).size;
-      if (!size || (total && size !== total)) throw new Error('다운로드 크기 불일치 (' + size + '/' + total + ')');
+      if (size !== asset.size || (total && size !== total)) throw new Error('다운로드 크기 불일치 (' + size + '/' + total + ')');
+      const hash = createHash('sha256');
+      for await (const chunk of fs.createReadStream(dest)) hash.update(chunk);
+      if ('sha256:' + hash.digest('hex') !== asset.digest) throw new Error('업데이트 SHA-256 불일치');
       return;
     } catch (err) {
       lastError = err;
@@ -71,13 +79,6 @@ function bundlePath() {
   return path.resolve(process.execPath, '..', '..', '..');
 }
 
-function runScript(script) {
-  const file = path.join(os.tmpdir(), 'thecast-update-' + Date.now() + '.sh');
-  fs.writeFileSync(file, script, { mode: 0o755 });
-  const child = spawn('/bin/sh', [file], { detached: true, stdio: 'ignore' });
-  child.unref();
-}
-
 function logUpdate(message) {
   try {
     const file = path.join(app.getPath('userData'), 'update.log');
@@ -86,7 +87,7 @@ function logUpdate(message) {
 }
 
 function installMac(zipPath) {
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'thecast-upd-'));
+  const work = path.dirname(zipPath);
   try {
     execFileSync('ditto', ['-x', '-k', zipPath, work], { stdio: ['ignore', 'ignore', 'pipe'] });
   } catch (err) {
@@ -112,12 +113,11 @@ function installMac(zipPath) {
   const pid = process.pid;
   const script = [
     '#!/bin/sh',
-    'APP="$1"; NEW="$2"; PID="$3"; WORK="$4"; LOG="$5"; APPOLD="$1.old"; APPNEW="$1.new"',
+    'APP="$1"; NEW="$2"; PID="$3"; WORK="$4"; LOG="$5"; APPOLD="$1.${4##*/}.old"; APPNEW="$1.${4##*/}.new"',
     'while kill -0 "$PID" 2>/dev/null; do sleep 1; done',
     'echo "[$(date)] swap start app=$APP" >> "$LOG"',
-    'rm -rf "$APPNEW"',
+    'if [ -e "$APPNEW" ] || [ -e "$APPOLD" ]; then exit 1; fi',
     'if ! /usr/bin/ditto "$NEW" "$APPNEW" 2>>"$LOG"; then echo "[$(date)] copy failed" >> "$LOG"; exit 1; fi',
-    'rm -rf "$APPOLD"',
     'if ! mv "$APP" "$APPOLD" 2>>"$LOG"; then echo "[$(date)] move old failed" >> "$LOG"; exit 1; fi',
     'if ! mv "$APPNEW" "$APP" 2>>"$LOG"; then echo "[$(date)] swap failed; restoring" >> "$LOG"; mv "$APPOLD" "$APP"; exit 1; fi',
     'xattr -cr "$APP" 2>/dev/null || true',
@@ -129,7 +129,7 @@ function installMac(zipPath) {
     'rm -rf "$APPOLD" "$WORK"',
     ''
   ].join('\n');
-  const file = path.join(os.tmpdir(), 'thecast-update-' + Date.now() + '.sh');
+  const file = path.join(work, 'install.sh');
   fs.writeFileSync(file, script, { mode: 0o755 });
   logUpdate('mac install start: ' + current + ' <- ' + newApp);
   spawn('/bin/sh', [file, current, newApp, String(pid), work, log], { detached: true, stdio: 'ignore' }).unref();
@@ -146,17 +146,28 @@ function installLinux(file) {
   if (!target) {
     throw new Error('이 설치 방식(.deb/시스템 설치)에서는 자동 교체를 지원하지 않습니다.' + '\n' + '다운로드 페이지에서 새 버전을 설치하세요.');
   }
-  const pid = process.pid;
-  const script = [
-    '#!/bin/sh',
-    'while kill -0 ' + pid + ' 2>/dev/null; do sleep 1; done',
-    'cp "' + file + '" "' + target + '.new"',
-    'chmod +x "' + target + '.new"',
-    'mv "' + target + '.new" "' + target + '"',
-    'nohup "' + target + '" >/dev/null 2>&1 &',
-    ''
-  ].join('\n');
-  runScript(script);
+  // Stage on the same filesystem. Never quit the running app if staging fails.
+  const stage = fs.mkdtempSync(path.join(path.dirname(target), '.thecast-update-'));
+  const next = path.join(stage, 'next.AppImage');
+  const log = path.join(app.getPath('userData'), 'update.log');
+  try {
+    fs.copyFileSync(file, next, fs.constants.COPYFILE_EXCL);
+    fs.chmodSync(next, 0o755);
+    const script = [
+      'set -eu',
+      'exec >>"$4" 2>&1',
+      'while kill -0 "$1" 2>/dev/null; do sleep 1; done',
+      'if ! mv -f -- "$2" "$3"; then echo "AppImage swap failed"; fi',
+      'rmdir -- "$5" || true',
+      'unset APPIMAGE APPDIR ARGV0 OWD',
+      'nohup "$3" >/dev/null 2>&1 &'
+    ].join('\n');
+    spawn('/bin/sh', ['-c', script, 'thecast-update', String(process.pid), next, target, log, stage],
+      { detached: true, stdio: 'ignore' }).unref();
+  } catch (err) {
+    fs.rmSync(stage, { recursive: true, force: true });
+    throw err;
+  }
   app.quit();
 }
 
@@ -193,7 +204,7 @@ async function check(interactive) {
   try {
     let release;
     try {
-      const res = await fetch(API, { headers: { 'User-Agent': APP_NAME, Accept: 'application/vnd.github+json' } });
+      const res = await fetch(API, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': APP_NAME, Accept: 'application/vnd.github+json' } });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       release = await res.json();
     } catch (err) {
@@ -203,6 +214,7 @@ async function check(interactive) {
     }
 
     latest = String(release.tag_name || '').replace(/^v/, '');
+    if (!/^\d+\.\d+\.\d+$/.test(latest) || release.draft || release.prerelease) return;
     const current = app.getVersion();
     if (!isNewer(latest, current)) {
       if (interactive) dialog.showMessageBox({ type: 'info', message: '최신 버전입니다.', detail: APP_NAME + ' ' + current });
@@ -232,13 +244,19 @@ async function check(interactive) {
       await new Promise((r) => setTimeout(r, 1200));
     }
 
-    const dest = path.join(os.tmpdir(), asset.name);
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'thecast-upd-'));
+    const dest = path.join(work, asset.name);
     logUpdate('downloading ' + latest + ' (' + asset.name + ')');
-    await download(asset.browser_download_url, dest);
-
-    if (process.platform === 'darwin') installMac(dest);
-    else if (process.platform === 'win32') installWin(dest);
-    else installLinux(dest);
+    try {
+      await download(asset, dest);
+      if (process.platform === 'darwin') installMac(dest);
+      else if (process.platform === 'win32') installWin(dest);
+      else installLinux(dest);
+    } catch (err) {
+      fs.rmSync(work, { recursive: true, force: true });
+      throw err;
+    }
+    if (process.platform === 'linux') fs.rmSync(work, { recursive: true, force: true });
   } catch (err) {
     failedVersion = latest || failedVersion;
     const logPath = path.join(app.getPath('userData'), 'update.log');
