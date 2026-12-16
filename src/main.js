@@ -613,6 +613,12 @@ if (!gotLock) {
   });
 
   app.whenReady().then(async () => {
+    // Activity renewals arrive via fetch, without a page navigation.
+    const authCookies = session.fromPartition(partition).cookies;
+    authCookies.on('changed', (_event, cookie, cause) => {
+      if (cookie.name !== 'tc_sso' || cookie.domain !== new URL(openCode.url).hostname || cause === 'overwrite') return;
+      authCookies.flushStore().catch(() => console.error('[cookies] SSO 저장소 동기화 실패'));
+    });
     session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
       const allowed = ['clipboard-read', 'clipboard-sanitized-write', 'notifications', 'fullscreen', 'media'];
       callback(allowed.includes(permission));
