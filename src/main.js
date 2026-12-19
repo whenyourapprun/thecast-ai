@@ -555,6 +555,21 @@ function registerIpc() {
 
   ipcMain.handle('ui:getState', event => ({ ...tabState, icon: CONNECTION_ICON_DATA_URL,
     balances: event.sender === mainWindow?.webContents ? balances : {} }));
+  ipcMain.handle('ui:hostMetrics', async event => {
+    const wc = dshWC();
+    if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame ||
+        wc?.getURL() !== openCode.url) return null;
+    try {
+      const response = await wc.session.fetch(openCode.url + 'host-metrics', {
+        credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(2000)
+      });
+      if (!response.ok) return [401, 403, 404].includes(response.status) ? null : {};
+      const data = await response.json();
+      return wc === dshWC() && wc.getURL() === openCode.url ? data : null;
+    } catch {
+      return {};
+    }
+  });
   ipcMain.on('api:balances', (event, values) => {
     if (event.sender !== dshWC() || event.senderFrame !== event.sender.mainFrame ||
         event.sender.getURL() !== openCode.url || !values) return;

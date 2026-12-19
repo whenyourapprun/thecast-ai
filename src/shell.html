@@ -23,6 +23,13 @@
   #apiBalance select,#apiBalance button{font:inherit;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--text);padding:5px 9px;cursor:pointer;}
   #apiBalance button{color:var(--cyan);font-variant-numeric:tabular-nums;}
   #apiBalance :is(select,button):hover{border-color:var(--cyan);}
+  #hostMetrics:not([hidden]){display:flex;align-items:center;gap:10px;margin-right:8px;color:#b5b9ce;font-size:11px;white-space:nowrap;-webkit-app-region:no-drag;}
+  .host-stat{position:relative;display:flex;align-items:baseline;gap:4px;padding-bottom:3px;}
+  .host-stat b{display:inline-block;width:4ch;text-align:right;color:var(--text);font-weight:500;font-variant-numeric:tabular-nums;}
+  .host-stat i{position:absolute;inset:auto 0 0;height:2px;border-radius:2px;background:var(--line);overflow:hidden;}
+  .host-stat i::before{content:"";display:block;height:100%;background:var(--cyan);transform:scaleX(var(--usage,0));transform-origin:left;transition:transform .35s ease-out;}
+  .host-stat.net b{width:8ch;}
+  @media(prefers-reduced-motion:reduce){.host-stat i::before{transition:none;}}
 </style>
 </head>
 <body>
@@ -30,6 +37,13 @@
   <div id="tabbar">
     <div class="brand"><img id="brandIcon" alt="" /><span>THECAST-AI</span></div>
     <div id="tabs"></div>
+    <div id="hostMetrics" role="group" aria-label="서버 사용량" hidden>
+      <span class="host-stat" data-metric="cpu" title="CPU 사용률">CPU <b>—</b><i></i></span>
+      <span class="host-stat" data-metric="memory" title="메모리 사용률">MEM <b>—</b><i></i></span>
+      <span class="host-stat" data-metric="disk" title="루트 디스크 사용 용량">DISK <b>—</b><i></i></span>
+      <span class="host-stat net" title="네트워크 속도 (초당 수신 ↓ / 송신 ↑, B/s)">NET <b id="netRx">↓—</b><b id="netTx">↑—</b></span>
+      <span class="host-stat" data-metric="gpu" title="GPU 사용률 (여러 개면 가장 높은 값)">GPU <b>—</b><i></i></span>
+    </div>
     <div id="apiBalance" hidden>
       <label for="apiAccount">API</label>
       <select id="apiAccount" aria-label="잔액 조회 계정" title="잔액 조회용 · 대화 모델은 변경되지 않습니다">
@@ -43,6 +57,44 @@
   <div id="content"><div id="dsh-slot"></div></div>
 </div>
 <script>
+  const hostMetrics = document.getElementById('hostMetrics');
+  const usageStats = [...hostMetrics.querySelectorAll('[data-metric]')];
+  const netRx = document.getElementById('netRx');
+  const netTx = document.getElementById('netTx');
+  function rate(value) {
+    if (!Number.isFinite(value) || value < 0) return '—';
+    if (value < 1000) return value + ' B';
+    for (const [size, unit] of [[1e9, 'G'], [1e6, 'M'], [1e3, 'K']]) {
+      if (value >= size) return (value / size).toFixed(value < 10 * size ? 1 : 0) + ' ' + unit;
+    }
+  }
+  let metricsPending = false;
+  async function refreshMetrics() {
+    if (document.hidden || metricsPending) return;
+    metricsPending = true;
+    try {
+      const stats = await window.thecast.getHostMetrics();
+      if (stats === null) {
+        hostMetrics.hidden = true;
+        return;
+      }
+      if (Object.keys(stats).length) hostMetrics.hidden = false;
+      for (const entry of usageStats) {
+        const value = stats[entry.dataset.metric];
+        const valid = Number.isFinite(value) && value >= 0 && value <= 100;
+        entry.querySelector('b').textContent = valid ? value + '%' : '—';
+        entry.style.setProperty('--usage', valid ? value / 100 : 0);
+      }
+      netRx.textContent = '↓' + rate(stats.rx);
+      netTx.textContent = '↑' + rate(stats.tx);
+    } finally {
+      metricsPending = false;
+    }
+  }
+  setInterval(refreshMetrics, 1000);
+  document.addEventListener('visibilitychange', refreshMetrics);
+  refreshMetrics();
+
   const picker = document.getElementById('apiAccount');
   const amount = document.getElementById('amount');
   const usd = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD'});
