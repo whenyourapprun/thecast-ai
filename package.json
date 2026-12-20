@@ -1,7 +1,7 @@
 {
   "name": "thecast-ai",
   "productName": "THECAST-AI",
-  "version": "2.0.11",
+  "version": "2.0.12",
   "description": "THECAST-AI — OpenCode desktop application for OpenAI and Ollama (Linux / Windows / macOS)",
   "main": "src/main.js",
   "author": {

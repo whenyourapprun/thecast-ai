@@ -25,6 +25,7 @@
   #apiBalance :is(select,button):hover{border-color:var(--cyan);}
   #hostMetrics:not([hidden]){display:flex;align-items:center;gap:10px;margin-right:8px;padding:4px 8px;border:1px solid var(--line);border-radius:7px;color:#b5b9ce;font-size:11px;white-space:nowrap;-webkit-app-region:no-drag;}
   .host-stat{position:relative;display:flex;align-items:baseline;gap:4px;padding-bottom:3px;}
+  .host-stat[hidden]{display:none;}
   .host-stat b{display:inline-block;width:4ch;text-align:right;color:var(--text);font-weight:500;font-variant-numeric:tabular-nums;}
   .host-stat i{position:absolute;inset:auto 0 0;height:2px;border-radius:2px;background:var(--line);overflow:hidden;}
   .host-stat i::before{content:"";display:block;height:100%;background:var(--cyan);transform:scaleX(var(--usage,0));transform-origin:left;transition:transform .35s ease-out;}
@@ -40,7 +41,8 @@
       <span class="host-stat" data-metric="cpu" title="CPU 사용률">CPU <b>—</b><i></i></span>
       <span class="host-stat" data-metric="memory" title="메모리 사용률">MEM <b>—</b><i></i></span>
       <span class="host-stat" data-metric="disk" title="루트 디스크 사용 용량">DISK <b>—</b><i></i></span>
-      <span class="host-stat" data-metric="gpu" title="GPU 사용률 (여러 개면 가장 높은 값)">GPU <b>—</b><i></i></span>
+      <span class="host-stat" data-metric="gpu" title="GPU 연산 사용률 (최근 2초 최고값)">GPU <b>—</b><i></i></span>
+      <span class="host-stat" data-metric="vram" title="현재 GPU 메모리 사용량" hidden>VRAM <b>—</b><i></i></span>
     </div>
     <div id="apiBalance" hidden>
       <label for="apiAccount">API</label>
@@ -71,6 +73,14 @@
       for (const entry of usageStats) {
         const value = stats[entry.dataset.metric];
         const valid = Number.isFinite(value) && value >= 0 && value <= 100;
+        if (entry.dataset.metric === 'vram') {
+          entry.hidden = !valid;
+          if (valid && Number.isFinite(stats.vramUsedMiB) && Number.isFinite(stats.vramTotalMiB)) {
+            entry.title = `GPU 메모리: ${stats.vramUsedMiB.toLocaleString()} / ${stats.vramTotalMiB.toLocaleString()} MiB`;
+          } else {
+            entry.title = '현재 GPU 메모리 사용량';
+          }
+        }
         entry.querySelector('b').textContent = valid ? value + '%' : '—';
         entry.style.setProperty('--usage', valid ? value / 100 : 0);
       }
