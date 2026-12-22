@@ -363,9 +363,8 @@ function updateModel(list) {
   if (current && !submitting) {
     modelChoice = localStorage.getItem(preference + '.' + current) || active?.model || fallback;
   } else if (!modelChoice) {
-    const saved = localStorage.getItem(preference);
-    // Keep a previously selected but unavailable model visible as unavailable.
-    modelChoice = saved || fallback;
+    // New conversations begin with the configured default, not a prior chat's choice.
+    modelChoice = fallback;
   }
   // A missing local model must never silently switch a conversation to a paid API.
   const available = models.includes(modelChoice);
