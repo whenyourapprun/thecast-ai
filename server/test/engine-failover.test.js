@@ -50,5 +50,6 @@ test('real OpenCode routes the default model through priority quota failover', {
     }
     assert.ok(completed); assert.ifError(completed.messages.at(-1).info.error);
     assert.equal(first.calls.at(-1).model,model);
+    assert.equal((await engine.call('list')).sessions.find(session => session.id === id).model,'openai/'+model);
   }
 });
