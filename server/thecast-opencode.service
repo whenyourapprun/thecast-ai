@@ -1,0 +1,22 @@
+[Unit]
+Description=THECAST-AI OpenCode backend
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/opt/thecast-opencode
+EnvironmentFile=%h/.config/thecast-opencode/runtime.env
+Environment="THECAST_WORKSPACE=%h/문서/deepseek-harness/default-workspace"
+RuntimeDirectory=thecast-opencode
+RuntimeDirectoryMode=0700
+StateDirectory=thecast-opencode
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ExecStart=%h/.local/node24/bin/node index.js
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+
+[Install]
+WantedBy=default.target

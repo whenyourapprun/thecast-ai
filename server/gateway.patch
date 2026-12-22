@@ -1,0 +1,16 @@
+diff --git a/server.js b/server.js
+--- a/server.js
++++ b/server.js
+@@ -388,6 +388,12 @@
+   const cookies = parseCookies(req.headers.cookie);
+   const sess = verifyCookie(cookies[COOKIE]);
+   const wantsHtml = (req.headers.accept || '').includes('text/html');
++  if (p === '/opencode' || p.startsWith('/opencode/')) {
++    const owner = loadAdmin()?.email?.trim().toLowerCase();
++    const socket = '/run/user/' + process.getuid() + '/thecast-opencode/engine.sock';
++    return require('./opencode-gateway')(req, res, p, sess, owner, socket);
++  }
++
+
+   // 브라우저 캡처 도구 페이지 (모델과 무관하게 사용)
+   if (p === '/browser-tool') {

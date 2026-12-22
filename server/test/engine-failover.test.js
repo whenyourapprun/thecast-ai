@@ -1,0 +1,41 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+const { once } = require('node:events');
+const { startEngine, DEFAULT_MODEL } = require('../engine');
+const { mockOpenAI } = require('./mock-openai');
+
+test('real OpenCode routes the default model through priority quota failover', { timeout:30000 }, async t => {
+  const first = await mockOpenAI({models:[DEFAULT_MODEL]});
+  const second = await mockOpenAI({models:[DEFAULT_MODEL]});
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'thecast-failover-'));
+  let engine;
+  t.after(async () => {
+    const exited = engine?.child.exitCode === null ? once(engine.child, 'exit') : Promise.resolve();
+    engine?.stop(); first.close(); second.close(); await Promise.race([exited, delay(5000)]);
+    fs.rmSync(tmp,{recursive:true,force:true,maxRetries:3});
+  });
+  engine = await startEngine({...first, secondApiKey:second.apiKey, secondTestEndpoint:second.testEndpoint,
+    workspace:tmp, state:path.join(tmp,'state'), binary:path.resolve(__dirname,'../node_modules/opencode-ai/bin/opencode.exe')});
+  await engine.ready;
+  const list = await engine.call('list');
+  assert.equal(list.model, 'gpt-6-luna');
+  assert.ok(list.models.includes('openai/gpt-6-luna'));
+  const id = await engine.call('create', {title:'test', model:'openai/gpt-6-luna'});
+  first.setQuotaExceeded(true);
+  await engine.call('prompt', {id, text:'test quota failover', model:'openai/gpt-6-luna'});
+  let result;
+  for (let i=0; i<100; i++) {
+    await delay(100);
+    const state = await engine.call('read',{id});
+    if (!state.status && state.messages.at(-1)?.info.role === 'assistant') { result=state; break; }
+  }
+  assert.ok(result); assert.ifError(result.messages.at(-1).info.error);
+  assert.equal(first.calls.length,1); assert.equal(second.calls.length,1);
+  assert.equal(first.calls[0].model,DEFAULT_MODEL); assert.equal(second.calls[0].model,DEFAULT_MODEL);
+  assert.ok(first.calls[0].authorized && second.calls[0].authorized);
+});

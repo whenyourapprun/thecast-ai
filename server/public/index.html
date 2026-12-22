@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>THECAST-AI</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="markdown.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <aside data-slot="sidebar">
+    <div id="rail">
+      <div class="logoRow">
+        <button id="connection" title="연결 목록">
+          <svg viewBox="0 0 24 24"><path d="M6 18a4.5 4.5 0 0 1-.2-9A6 6 0 0 1 17.5 10a4 4 0 0 1 .5 8Z"/></svg>
+          LLM
+        </button>
+        <button data-sidebar-toggle id="toggle" title="사이드바 접기" aria-label="사이드바 접기"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg></button>
+      </div>
+      <button id="new"><svg viewBox="0 0 24 24"><path d="M5 18a9 9 0 1 1 4 2l-5 1Z M12 8v8 M8 12h8"/></svg>새 채팅</button>
+      <div id="sessions" role="tree" aria-label="세션 목록"></div>
+    </div>
+  </aside>
+  <main>
+    <header data-slot="conversation.header">
+      <button id="expand" title="사이드바 열기">☰</button>
+      <strong id="title" role="button" tabindex="0" title="세션 이름 변경">새 채팅</strong>
+      <span id="statusBar" role="status" aria-label="작업 개수 · 분배 경로 · 로컬 모델 · GPU VRAM">
+        <span id="taskCounts">작업 –</span><span class="sb-sep">·</span>
+        <span class="rg-node" data-lane="receive">접수</span><span class="rg-arrow">→</span><span class="rg-node" data-lane="judge">분석</span><span class="rg-arrow">→</span><span class="rg-node" data-lane="local">로컬</span>/<span class="rg-node" data-lane="gpu">GPU큐</span>/<span class="rg-node" data-lane="paid1">유료1</span>/<span class="rg-node" data-lane="paid2">유료2</span><span class="rg-arrow">→</span><span class="rg-node" data-lane="result">결과</span>
+        <canvas id="gpuGraph" width="90" height="18" role="img" aria-label="GPU 사용률 · VRAM 사용률 그래프"></canvas>
+      </span>
+      <span id="hostStatus" role="status" aria-label="로컬 모델 · GPU · VRAM 상태"></span>
+      <span id="cost" title="OpenCode 추정 비용"></span>
+      <div id="modelControls">
+        <label id="modelPicker" title="다음 메시지에 사용할 모델">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9Z"/></svg>
+          <select id="modelSelect" aria-label="모델 선택" disabled><option>모델 불러오는 중…</option></select>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </label>
+        <select id="reasoningSelect" aria-label="추론 강도" title="다음 메시지의 추론 강도" disabled><option value="">Reasoning</option></select>
+      </div>
+    </header>
+    <section id="scroll" data-slot="conversation.view">
+      <div id="empty" hidden>
+        <h1>THECAST-AI</h1>
+        <div id="model"></div>
+        <div id="startModels" aria-label="첫 메시지에 사용할 모델 선택"></div>
+        <div id="billingHelp" hidden>
+          <a href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noopener noreferrer">OpenAI 실제 잔액 확인 ↗</a> · 계정과 조직을 확인한 뒤 잔액을 입력하세요.<br>
+          이 브라우저에서 세션 비용 증가분을 마지막 사용 계정에 차감합니다. 외부 사용·충전은 반영되지 않습니다.
+        </div>
+      </div>
+      <div id="timeline"></div>
+      <div id="progress" role="status"></div>
+    </section>
+    <nav id="markers" aria-label="내 메시지로 이동"></nav>
+    <div id="bottom">
+      <div id="modelNotice" role="status" hidden></div>
+      <div id="error" role="alert" hidden></div>
+      <div id="requests"></div>
+      <section id="queue" aria-label="대기열" hidden>
+        <div class="queue-head">
+          <strong id="queueCount" role="status"></strong>
+          <span id="queueReason"></span>
+          <button id="resume" type="button" hidden>계속 실행</button>
+        </div>
+        <ol id="waiting"></ol>
+      </section>
+      <details id="todo" hidden><summary></summary><div></div></details>
+      <form id="composer" data-slot="conversation.composer">
+        <div id="options" hidden></div>
+        <button type="button" id="attachment" hidden title="첨부 파일 제거" aria-label="첨부 파일 제거"><img id="thumb" alt="첨부 미리보기" hidden><span id="filename"></span> ×</button>
+        <div id="card" data-composer-card>
+          <input type="file" id="file" accept="image/png,image/jpeg,image/webp,application/pdf,.pdf,.md,.txt,.csv,.json,.js,.py,.log" hidden>
+          <button type="button" class="round" id="plus" title="파일 첨부 · 캡처 이미지는 붙여넣기(⌘V / Ctrl+V) 또는 끌어 놓기" aria-label="파일 첨부"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18"/></svg></button>
+          <textarea id="text" rows="1" data-composer-input aria-label="메시지 입력" placeholder="Message or run a task, / commands, @ files" maxlength="200000"></textarea>
+          <button type="submit" class="round" id="enqueue" aria-label="대기열에 추가" title="대기열에 추가 (Enter)" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 11h10M4 17h6m8-4v8m-4-4h8"/></svg></button>
+          <button type="submit" class="round" id="send" aria-label="보내기" disabled><svg viewBox="0 0 24 24"><path d="M12 20V4 M5 11l7-7 7 7"/></svg></button>
+        </div>
+      </form>
+    </div>
+  </main>
+  <div id="sessionMenu" popover>
+    <button type="button" id="renameRow">이름 변경</button>
+    <button type="button" id="hideRow">삭제</button>
+  </div>
+  <dialog id="renameDialog" aria-labelledby="renameLabel">
+    <form id="renameForm">
+      <label id="renameLabel" for="sessionName">세션 이름 변경</label>
+      <input id="sessionName" maxlength="80" required pattern=".*\S.*" autocomplete="off" autofocus>
+      <div><button type="submit">저장</button> <button type="button" id="cancelRename">취소</button></div>
+    </form>
+  </dialog>
+  <dialog id="balanceDialog">
+    <form method="dialog">
+      <strong id="balanceName"></strong>
+      <a href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noopener noreferrer">결제 페이지에서 실제 잔액 확인 ↗</a>
+      <label>현재 잔액(USD) <input id="balanceInput" inputmode="decimal" pattern="[0-9]{1,9}([.][0-9]{1,6})?" placeholder="예: 12.50" autofocus></label>
+      <small>빈칸으로 저장하면 기준 잔액을 초기화합니다.</small>
+      <div><button value="save">저장</button> <button value="cancel" formnovalidate>취소</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

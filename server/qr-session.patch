@@ -1,0 +1,49 @@
+--- a/server.js
++++ b/server.js
+@@ -59,2 +59,3 @@
+ const TTL_MS = 12 * 3600 * 1000;
++const OPENCODE_TTL_MS = 7 * 24 * 3600 * 1000;
+
+@@ -103,4 +104,6 @@
+
+-function sign(email, name) {
+-  const payload = b64url(JSON.stringify({ e: email, n: name || email, x: Date.now() + TTL_MS }));
++function sign(email, name, appLogin = false) {
++  const now = Date.now();
++  const payload = b64url(JSON.stringify({ e: email, n: name || email, x: now + TTL_MS,
++    ...(appLogin ? { ox: now + OPENCODE_TTL_MS } : {}) }));
+   const mac = b64url(crypto.createHmac('sha256', SECRET).update(payload).digest());
+@@ -109,3 +112,3 @@
+
+-function verifyCookie(v) {
++function verifyCookie(v, forOpenCode = false) {
+   if (!v) return null;
+@@ -119,3 +122,4 @@
+     const d = JSON.parse(Buffer.from(payload.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString());
+-    if (!d.x || d.x < Date.now() || !d.e) return null;
++    const expiry = forOpenCode && d.ox ? d.ox : d.x;
++    if (!Number.isFinite(expiry) || expiry <= Date.now() || !d.e) return null;
+     return d;
+@@ -130,3 +134,3 @@
+
+-const setCookie = (res, val, secure) => res.setHeader('Set-Cookie', COOKIE + '=' + val + '; Path=/; HttpOnly; SameSite=Lax' + (secure ? '; Secure' : '') + '; Max-Age=' + Math.floor(TTL_MS / 1000));
++const setCookie = (res, val, secure, appLogin = false) => res.setHeader('Set-Cookie', COOKIE + '=' + val + '; Path=/; HttpOnly; SameSite=Lax' + (secure ? '; Secure' : '') + '; Max-Age=' + Math.floor((appLogin ? OPENCODE_TTL_MS : TTL_MS) / 1000));
+
+@@ -301,3 +305,4 @@
+         const exp = j.expiresAt ? Date.parse(j.expiresAt) : Date.now() + 120000;
+-        sessions.set(j.sessionId, { secret: j.browserSecret, exp: exp + 5000 });
++        const appLogin = isHttps(req) && ['/opencode', '/opencode/'].includes(u.searchParams.get('next'));
++        sessions.set(j.sessionId, { secret: j.browserSecret, exp: exp + 5000, appLogin });
+         qr = j.qrImageDataUrl;
+@@ -352,3 +357,4 @@
+         sessions.delete(sid);
+-        setCookie(res, sign(id.email, id.name), isHttps(req));
++        const appLogin = Boolean(s.appLogin && isHttps(req) && id.email === loadAdmin()?.email?.trim().toLowerCase());
++        setCookie(res, sign(id.email, id.name, appLogin), isHttps(req), appLogin);
+         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+@@ -393,3 +399,4 @@
+     const socket = '/run/user/' + process.getuid() + '/thecast-opencode/engine.sock';
+-    return require('./opencode-gateway')(req, res, p, sess, owner, socket);
++    const appSession = sess || verifyCookie(cookies[COOKIE], true);
++    return require('./opencode-gateway')(req, res, p, appSession, owner, socket);
+   }

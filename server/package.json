@@ -1,0 +1,14 @@
+{
+  "name": "thecast-opencode",
+  "private": true,
+  "version": "1.0.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "markdown-it": "15.0.3",
+    "opencode-ai": "1.19.6"
+  }
+}
