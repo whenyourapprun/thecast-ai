@@ -3,3 +3,8 @@ dist/
 *.log
 site/downloads/
 .DS_Store
+/server/thecast-memory
+/server/.thecast-memory-build
+/server/.thecast-memory.*
+/server/.thecast-memory-stamp.*
+/server/memory/target/
