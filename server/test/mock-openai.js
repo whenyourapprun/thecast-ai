@@ -5,7 +5,7 @@ const { once } = require('node:events');
 const { randomUUID } = require('node:crypto');
 
 async function mockOpenAI({ shellCommand = 'pwd', fixtureTool, models = ['gpt-6-luna', 'gpt-5.4-mini', 'gpt-6.2-sol'] } = {}) {
-  const calls = [];
+  const calls = [], requestShapes = [];
   let quotaExceeded = false;
   const key = randomUUID();
   const server = http.createServer(async (req, res) => {
@@ -17,6 +17,7 @@ async function mockOpenAI({ shellCommand = 'pwd', fixtureTool, models = ['gpt-6-
     let data = '';
     for await (const chunk of req) data += chunk;
     const request = JSON.parse(data);
+    requestShapes.push({previousResponseId:Boolean(request.previous_response_id), itemReference:(request.input || []).some(item => item.type === 'item_reference')});
     calls.push({ path: req.url, model: request.model, stream: request.stream, authorized: req.headers.authorization === 'Bearer ' + key, effort: request.reasoning?.effort });
     if (quotaExceeded) { res.writeHead(429, {'Content-Type':'application/json'}); return res.end(JSON.stringify({error:{code:'insufficient_quota'}})); }
     if (fixtureTool) calls.at(-1).tools = (request.tools || []).map(t => t.name);
@@ -53,7 +54,7 @@ async function mockOpenAI({ shellCommand = 'pwd', fixtureTool, models = ['gpt-6-
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  return { calls, apiKey: key, testEndpoint: 'http://127.0.0.1:' + server.address().port + '/v1',
+  return { calls, requestShapes, apiKey: key, testEndpoint: 'http://127.0.0.1:' + server.address().port + '/v1',
     setQuotaExceeded(value) { quotaExceeded = value; },
     close() { server.close(); server.closeAllConnections(); } };
 }

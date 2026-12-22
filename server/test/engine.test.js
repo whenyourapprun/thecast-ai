@@ -67,9 +67,11 @@ test('OpenCode + Responses API with isolated data and no external model calls', 
     assert.equal(list.reasoning.default, 'medium');
     assert.deepEqual(list.reasoning.models['openai/' + model], ['auto', 'low', 'medium', 'high']);
     await assert.rejects(call('prompt', { id, text:'invalid', variant:'invalid' }), /추론 강도/);
+    const offsets=[mock.calls.length,second.calls.length];
     await call('prompt', { id, text:'high effort', variant:'high' });
     await wait(id, s => s.messages.length >= 4 && !s.status);
-    assert.equal(mock.calls.at(-1).effort, 'high');
+    const calls=[...mock.calls.slice(offsets[0]),...second.calls.slice(offsets[1])];
+    assert.equal(calls.length,1); assert.equal(calls[0].effort, 'high');
   });
   await t.test('Auto resolves each message to an API effort and explicit choices override it', async () => {
     const translation = '이 문장을 번역해줘';
@@ -81,10 +83,12 @@ test('OpenCode + Responses API with isolated data and no external model calls', 
     ];
     let count = (await call('read', { id })).messages.length;
     for (const [text, variant, expected] of cases) {
+      const offsets=[mock.calls.length,second.calls.length];
       await call('prompt', { id, text, variant });
       count += 2;
       await wait(id, s => s.messages.length >= count && !s.status);
-      assert.equal(mock.calls.at(-1).effort, expected, text);
+      const calls=[...mock.calls.slice(offsets[0]),...second.calls.slice(offsets[1])];
+      assert.equal(calls.length,1); assert.equal(calls[0].effort, expected, text);
     }
   });
   await t.test('tool permission is session bound and can be rejected', async () => {
@@ -110,12 +114,16 @@ test('OpenCode + Responses API with isolated data and no external model calls', 
     assert.ok(pdfModels.includes('openai/' + model));
     assert.ok(pdfModels.includes('openai-thecast/gpt-6.1-terra'));
     await assert.rejects(call('prompt', { id, text, pdf:{ ...pdf, data:'AAAA' } }), /올바른 PDF/);
-    for (const [selected, provider] of [['openai/' + model, mock], ['openai-thecast/' + model, second]]) {
-      mock.setQuotaExceeded(provider === second);
+    const used = new Set();
+    for (const selected of ['openai/' + model, 'openai-thecast/' + model]) {
+      const offsets=[mock.calls.length,second.calls.length];
       const count = (await call('read', { id })).messages.length;
       await call('prompt', { id, model:selected, text, pdf });
       const state = await wait(id, s => s.messages.length >= count + 2 && !s.status);
-      const sent = provider.calls.at(-1).file;
+      const firstCalls=mock.calls.slice(offsets[0]), secondCalls=second.calls.slice(offsets[1]);
+      assert.equal(firstCalls.length + secondCalls.length,1);
+      used.add(firstCalls.length ? 'first' : 'second');
+      const sent = (firstCalls[0] || secondCalls[0]).file;
       assert.equal(sent?.file_data, 'data:application/pdf;base64,' + pdf.data);
       assert.equal(sent.filename, pdf.name);
       const user = state.messages.at(-2);
@@ -125,7 +133,7 @@ test('OpenCode + Responses API with isolated data and no external model calls', 
       assert.equal(part?.url, undefined);
       assert.deepEqual(user.parts.filter(p => p.type === 'text' && !p.synthetic).map(p => p.text), [text]);
     }
-    mock.setQuotaExceeded(false);
+    assert.deepEqual([...used].sort(),['first','second']);
   });
   controller.abort();
   await stream;
@@ -136,7 +144,8 @@ test('OpenCode + Responses API with isolated data and no external model calls', 
   const restored = await call('list');
   assert.equal(restored.sessions.length, 2);
   assert.ok(restored.sessions.some(s => s.id === id && s.title === '한국어 대화(수정)'));
-  assert.ok(mock.calls.every(c => c.path === '/v1/responses' && c.model === model && c.authorized));
+  assert.ok([...mock.calls,...second.calls].every(c => c.path === '/v1/responses' && c.model === model && c.authorized));
+  assert.ok([...mock.requestShapes,...second.requestShapes].every(r => !r.previousResponseId && !r.itemReference));
 });
 
 test('reject paths, unconfigured prompts, arbitrary actions and other workspaces', async () => {

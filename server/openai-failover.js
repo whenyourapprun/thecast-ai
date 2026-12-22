@@ -12,7 +12,34 @@ const QUOTA_CODES = new Set([
   'api_key_spend_limit_exceeded', 'organization_usage_limit_exceeded'
 ]);
 // Never replay a network failure or a response that has begun streaming.
-async function startOpenAIFailover(accounts) {
+async function startOpenAIFailover(accounts, { cooldownMs = 5 * 60_000, now = Date.now } = {}) {
+  if (!Array.isArray(accounts) || accounts.length === 0) throw new Error('OpenAI accounts required');
+  const state = accounts.map(() => ({ retryAt:0, probing:false, lastQuota:null }));
+  let next = 0;
+
+  function selectAccount(attempted) {
+    const time = now();
+    for (let offset = 0; offset < accounts.length; offset++) {
+      const index = (next + offset) % accounts.length;
+      const item = state[index];
+      if (attempted.has(index) || item.probing || item.retryAt > time) continue;
+      const probe = item.retryAt !== 0;
+      if (probe) item.probing = true;
+      next = (index + 1) % accounts.length;
+      return { index, probe };
+    }
+    return null;
+  }
+
+  function forwardQuota(res) {
+    const unavailable = state.filter(item => item.lastQuota);
+    const last = unavailable.at(-1)?.lastQuota;
+    const retryAt = Math.min(...unavailable.map(item => item.retryAt));
+    const headers = { 'content-type':last?.type || 'application/json' };
+    if (Number.isFinite(retryAt)) headers['retry-after'] = String(Math.max(1, Math.ceil((retryAt - now()) / 1000)));
+    res.writeHead(429, headers);
+    res.end(last?.body || JSON.stringify({error:{code:'insufficient_quota',message:'No API account is currently available.'}}));
+  }
   const token = randomBytes(32).toString('hex');
   const tokenBuffer = Buffer.from('Bearer ' + token);
   const server = http.createServer(async (req, res) => {
@@ -34,20 +61,45 @@ async function startOpenAIFailover(accounts) {
       }
       const body = Buffer.concat(chunks);
       let response;
-      for (let i = 0; i < accounts.length; i++) {
-        const account = accounts[i];
-        response = await fetch(account.endpoint + req.url.slice(3), {
-          method:'POST', redirect:'error', signal:controller.signal,
-          headers: { authorization:'Bearer ' + account.key, 'content-type':req.headers['content-type'] || 'application/json', accept:req.headers.accept || 'application/json' },
-          body
-        });
-        if (response.status !== 429 || i === accounts.length - 1) break;
-        const errorBody = await response.text();
-        let quota = false;
-        try { quota = QUOTA_CODES.has(JSON.parse(errorBody)?.error?.code); } catch { /* forward original response */ }
-        if (!quota) {
-          res.writeHead(response.status, { 'content-type':response.headers.get('content-type') || 'application/json' });
-          res.end(errorBody); return;
+      const attempted = new Set();
+      while (true) {
+        const selection = selectAccount(attempted);
+        if (!selection) { forwardQuota(res); return; }
+        const { index, probe } = selection;
+        const item = state[index], account = accounts[index];
+        attempted.add(index);
+        try {
+          response = await fetch(account.endpoint + req.url.slice(3), {
+            method:'POST', redirect:'error', signal:controller.signal,
+            headers: { authorization:'Bearer ' + account.key, 'content-type':req.headers['content-type'] || 'application/json', accept:req.headers.accept || 'application/json' },
+            body
+          });
+          if (response.status === 429) {
+            const errorBody = await response.text();
+            let quota = false;
+            try { quota = QUOTA_CODES.has(JSON.parse(errorBody)?.error?.code); } catch { /* forward original response */ }
+            if (quota) {
+              item.retryAt = now() + cooldownMs;
+              item.lastQuota = {body:errorBody, type:response.headers.get('content-type')};
+              continue;
+            }
+            if (probe) item.retryAt = now() + cooldownMs;
+            const headers = { 'content-type':response.headers.get('content-type') || 'application/json' };
+            for (const name of ['retry-after','x-request-id']) if (response.headers.has(name)) headers[name] = response.headers.get(name);
+            res.writeHead(response.status, headers);
+            res.end(errorBody); return;
+          }
+          if (probe) {
+            if (response.ok) { item.retryAt = 0; item.lastQuota = null; }
+            else item.retryAt = now() + cooldownMs;
+          }
+          break;
+        } catch (err) {
+          // An interrupted or ambiguous response is never replayed on another key.
+          if (probe) item.retryAt = now() + cooldownMs;
+          throw err;
+        } finally {
+          if (probe) item.probing = false;
         }
       }
       const headers = {};
