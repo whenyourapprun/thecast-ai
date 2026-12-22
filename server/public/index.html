@@ -19,6 +19,7 @@
         <button data-sidebar-toggle id="toggle" title="사이드바 접기" aria-label="사이드바 접기"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg></button>
       </div>
       <button id="new"><svg viewBox="0 0 24 24"><path d="M5 18a9 9 0 1 1 4 2l-5 1Z M12 8v8 M8 12h8"/></svg>새 채팅</button>
+      <button id="memoryOpen" type="button">기억 관리</button>
       <div id="sessions" role="tree" aria-label="세션 목록"></div>
     </div>
   </aside>
@@ -86,6 +87,12 @@
     <button type="button" id="renameRow">이름 변경</button>
     <button type="button" id="hideRow">삭제</button>
   </div>
+  <dialog id="memoryDialog" aria-labelledby="memoryTitle">
+    <h2 id="memoryTitle">기억 관리</h2>
+    <p>명시적인 선호와 확정된 결정 중 일부를 기억합니다. 새 대화부터 차례로 저장되며, 추가 AI 호출은 없습니다.</p>
+    <div id="memoryItems"></div>
+    <div><button type="button" id="memoryClear">모두 삭제</button> <button type="button" id="memoryClose">닫기</button></div>
+  </dialog>
   <dialog id="renameDialog" aria-labelledby="renameLabel">
     <form id="renameForm">
       <label id="renameLabel" for="sessionName">세션 이름 변경</label>

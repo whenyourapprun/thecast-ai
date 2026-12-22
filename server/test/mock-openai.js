@@ -4,7 +4,7 @@ const http = require('node:http');
 const { once } = require('node:events');
 const { randomUUID } = require('node:crypto');
 
-async function mockOpenAI({ shellCommand = 'pwd', fixtureTool, models = ['gpt-6-luna', 'gpt-5.4-mini', 'gpt-6.2-sol'] } = {}) {
+async function mockOpenAI({ shellCommand = 'pwd', fixtureTool, captureRequest = false, models = ['gpt-6-luna', 'gpt-5.4-mini', 'gpt-6.2-sol'] } = {}) {
   const calls = [], requestShapes = [];
   let quotaExceeded = false;
   const key = randomUUID();
@@ -19,6 +19,7 @@ async function mockOpenAI({ shellCommand = 'pwd', fixtureTool, models = ['gpt-6-
     const request = JSON.parse(data);
     requestShapes.push({previousResponseId:Boolean(request.previous_response_id), itemReference:(request.input || []).some(item => item.type === 'item_reference')});
     calls.push({ path: req.url, model: request.model, stream: request.stream, authorized: req.headers.authorization === 'Bearer ' + key, effort: request.reasoning?.effort });
+    if (captureRequest) calls.at(-1).request = request;
     if (quotaExceeded) { res.writeHead(429, {'Content-Type':'application/json'}); return res.end(JSON.stringify({error:{code:'insufficient_quota'}})); }
     if (fixtureTool) calls.at(-1).tools = (request.tools || []).map(t => t.name);
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });

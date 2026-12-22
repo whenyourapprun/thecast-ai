@@ -1071,3 +1071,31 @@ schedule();
 
 window.__laneState=null;const __setLane=l=>{window.__laneState=l;document.querySelectorAll('#statusBar .rg-node[data-lane]').forEach(n=>n.classList.toggle('active',n.dataset.lane===l))};document.getElementById('text').addEventListener('input',e=>__setLane(e.target.value.length?'receive':null));document.getElementById('composer').addEventListener('submit',()=>{__setLane('judge');window.__judgeAt=Date.now()},true);
 window.__setLane=__setLane;setInterval(updateHost,1500);
+
+
+async function refreshMemories() {
+  const items = await api('memoryList');
+  const list = $('memoryItems');
+  list.replaceChildren();
+  if (!items.length) { list.textContent = '저장된 기억이 없습니다.'; return; }
+  for (const item of items) {
+    const row = document.createElement('p');
+    const text = document.createElement('span');
+    text.textContent = (item.kind === 'preference' ? '선호: ' : '결정: ') + item.text + ' ';
+    row.append(text, button('삭제', async () => {
+      try { await api('memoryDelete', {memoryID:item.id}); await refreshMemories(); }
+      catch { alert('기억을 삭제하지 못했습니다.'); }
+    }));
+    list.append(row);
+  }
+}
+$('memoryOpen').addEventListener('click', async () => {
+  try { await refreshMemories(); $('memoryDialog').showModal(); }
+  catch { alert('기억을 불러오지 못했습니다.'); }
+});
+$('memoryClose').addEventListener('click', () => $('memoryDialog').close());
+$('memoryClear').addEventListener('click', async () => {
+  if (!confirm('저장된 기억을 모두 삭제할까요? 기존 대화 기록은 삭제되지 않습니다.')) return;
+  try { await api('memoryClear'); await refreshMemories(); }
+  catch { alert('기억을 삭제하지 못했습니다.'); }
+});
