@@ -5,7 +5,12 @@ const { randomBytes, timingSafeEqual } = require('node:crypto');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 
-// A quota rejection is the only response that proves no model work started.
+// Explicit billing and spend-limit rejections prove no model work started.
+const QUOTA_CODES = new Set([
+  'insufficient_quota', 'credit_balance_exhausted',
+  'organization_spend_limit_exceeded', 'project_spend_limit_exceeded',
+  'api_key_spend_limit_exceeded', 'organization_usage_limit_exceeded'
+]);
 // Never replay a network failure or a response that has begun streaming.
 async function startOpenAIFailover(accounts) {
   const token = randomBytes(32).toString('hex');
@@ -39,7 +44,7 @@ async function startOpenAIFailover(accounts) {
         if (response.status !== 429 || i === accounts.length - 1) break;
         const errorBody = await response.text();
         let quota = false;
-        try { quota = JSON.parse(errorBody)?.error?.code === 'insufficient_quota'; } catch { /* forward original response */ }
+        try { quota = QUOTA_CODES.has(JSON.parse(errorBody)?.error?.code); } catch { /* forward original response */ }
         if (!quota) {
           res.writeHead(response.status, { 'content-type':response.headers.get('content-type') || 'application/json' });
           res.end(errorBody); return;

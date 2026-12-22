@@ -43,3 +43,32 @@ test('does not replay a network failure', async t => {
   const response = await fetch(proxy.endpoint + '/responses', {method:'POST',headers:{authorization:'Bearer ' + proxy.token},body:'{}'});
   assert.equal(response.status, 502); assert.equal(calls, 1);
 });
+
+
+test('all documented billing and spending limits fail over without treating rate limits as quota', async t => {
+  let code = ''; const calls = [];
+  const upstream = http.createServer(async (req,res) => {
+    for await (const _ of req) {}
+    calls.push(req.headers.authorization);
+    if (req.headers.authorization === 'Bearer first') {
+      res.writeHead(429, {'content-type':'application/json'});
+      return res.end(JSON.stringify({error:{code,type:'insufficient_quota'}}));
+    }
+    res.writeHead(200).end('ok');
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => {upstream.close(); upstream.closeAllConnections();});
+  const endpoint='http://127.0.0.1:'+upstream.address().port+'/v1';
+  const proxy=await startOpenAIFailover([{key:'first',endpoint},{key:'second',endpoint}]);
+  t.after(() => proxy.close());
+  const send=()=>fetch(proxy.endpoint+'/responses',{method:'POST',headers:{authorization:'Bearer '+proxy.token},body:'{}'});
+  for (code of ['insufficient_quota','credit_balance_exhausted','organization_spend_limit_exceeded','project_spend_limit_exceeded','api_key_spend_limit_exceeded','organization_usage_limit_exceeded']) {
+    const before=calls.length, response=await send();
+    assert.equal(response.status,200,code); await response.text();
+    assert.deepEqual(calls.slice(before),['Bearer first','Bearer second'],code);
+  }
+  code='rate_limit_exceeded';
+  const before=calls.length, response=await send();
+  assert.equal(response.status,429); await response.text();
+  assert.deepEqual(calls.slice(before),['Bearer first']);
+});
