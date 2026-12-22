@@ -17,12 +17,12 @@ async function startOpenAIFailover(accounts, { cooldownMs = 5 * 60_000, now = Da
   const state = accounts.map(() => ({ retryAt:0, probing:false, lastQuota:null }));
   let next = 0;
 
-  function selectAccount(attempted) {
+  function selectAccount(attempted, eligible) {
     const time = now();
     for (let offset = 0; offset < accounts.length; offset++) {
       const index = (next + offset) % accounts.length;
       const item = state[index];
-      if (attempted.has(index) || item.probing || item.retryAt > time) continue;
+      if (!eligible.has(index) || attempted.has(index) || item.probing || item.retryAt > time) continue;
       const probe = item.retryAt !== 0;
       if (probe) item.probing = true;
       next = (index + 1) % accounts.length;
@@ -31,8 +31,8 @@ async function startOpenAIFailover(accounts, { cooldownMs = 5 * 60_000, now = Da
     return null;
   }
 
-  function forwardQuota(res) {
-    const unavailable = state.filter(item => item.lastQuota);
+  function forwardQuota(res, eligible) {
+    const unavailable = state.filter((item,index) => eligible.has(index) && item.lastQuota);
     const last = unavailable.at(-1)?.lastQuota;
     const retryAt = Math.min(...unavailable.map(item => item.retryAt));
     const headers = { 'content-type':last?.type || 'application/json' };
@@ -60,11 +60,16 @@ async function startOpenAIFailover(accounts, { cooldownMs = 5 * 60_000, now = Da
         chunks.push(chunk);
       }
       const body = Buffer.concat(chunks);
+      // Respect per-account model access when discovery knows the selected model.
+      let model;
+      try { model = JSON.parse(body)?.model; } catch { /* preserve upstream validation */ }
+      const known = typeof model === 'string' && accounts.some(account => account.models?.includes(model));
+      const eligible = new Set(accounts.flatMap((account,index) => !known || account.models?.includes(model) ? [index] : []));
       let response;
       const attempted = new Set();
       while (true) {
-        const selection = selectAccount(attempted);
-        if (!selection) { forwardQuota(res); return; }
+        const selection = selectAccount(attempted, eligible);
+        if (!selection) { forwardQuota(res, eligible); return; }
         const { index, probe } = selection;
         const item = state[index], account = accounts[index];
         attempted.add(index);

@@ -105,8 +105,8 @@ async function startEngine({ binary, workspace, state, model = DEFAULT_MODEL, ap
     availableModels(apiKey, testEndpoint || OPENAI_API), availableModels(secondApiKey, secondTestEndpoint || OPENAI_API)
   ]);
   const failover = secondApiKey ? await startOpenAIFailover([
-    {key:apiKey, endpoint:testEndpoint || OPENAI_API},
-    {key:secondApiKey, endpoint:secondTestEndpoint || OPENAI_API}
+    {key:apiKey, endpoint:testEndpoint || OPENAI_API, models:primaryModels},
+    {key:secondApiKey, endpoint:secondTestEndpoint || OPENAI_API, models:secondaryModels}
   ]) : null;
   const config = {
     enabled_providers: apiKey || !ollama ? ['openai'] : [],

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { startOpenAIFailover } = require('../openai-failover');
 
-async function fixture(t) {
+async function fixture(t, { models } = {}) {
   const calls = [], status = {first:'ok', second:'ok'};
   let clock = 1_000_000;
   let holdFirst, releaseFirst;
@@ -23,13 +23,13 @@ async function fixture(t) {
   await new Promise(resolve => upstream.listen(0,'127.0.0.1',resolve));
   t.after(() => { releaseFirst?.(); upstream.close(); upstream.closeAllConnections(); });
   const endpoint='http://127.0.0.1:'+upstream.address().port+'/v1';
-  const proxy=await startOpenAIFailover([{key:'first',endpoint},{key:'second',endpoint}],
+  const proxy=await startOpenAIFailover([{key:'first',endpoint,models:models?.first},{key:'second',endpoint,models:models?.second}],
     {cooldownMs:300_000,now:()=>clock});
   t.after(() => proxy.close());
-  async function send(token=proxy.token) {
-    return fetch(proxy.endpoint+'/responses',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:'{}'});
+  async function send(token=proxy.token,model) {
+    return fetch(proxy.endpoint+'/responses',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(model ? {model} : {})});
   }
-  async function success() { const response=await send(); assert.equal(response.status,200); assert.equal(await response.text(),'data: done\n\n'); }
+  async function success(model) { const response=await send(proxy.token,model); assert.equal(response.status,200); assert.equal(await response.text(),'data: done\n\n'); }
   return {calls,status,send,success,advance:ms=>{clock+=ms;},
     hold() { holdFirst=new Promise(resolve=>{releaseFirst=resolve;}); },
     release() { releaseFirst?.(); holdFirst=null; releaseFirst=null; }};
@@ -97,4 +97,22 @@ test('all documented credit and spend errors trigger fallback', async t => {
     const f=await fixture(t); f.status.first=code;
     await f.success(); assert.deepEqual(f.calls,['first','second'],code);
   }
+});
+
+
+test('only accounts supporting the selected model are used', async t => {
+  const f=await fixture(t,{models:{first:['shared','first-only'],second:['shared','second-only']}});
+  await f.success('first-only'); await f.success('first-only');
+  await f.success('second-only'); await f.success('second-only');
+  await f.success('shared'); await f.success('shared');
+  await f.success('unknown');
+  assert.deepEqual(f.calls,['first','first','second','second','first','second','first']);
+});
+
+test('quota exhaustion never retries a model on an unsupported account', async t => {
+  const f=await fixture(t,{models:{first:['first-only'],second:['second-only']}});
+  f.status.first='insufficient_quota';
+  const response=await f.send(undefined,'first-only');
+  assert.equal(response.status,429); await response.text();
+  assert.deepEqual(f.calls,['first']);
 });
