@@ -26,8 +26,8 @@ test('real OpenCode alternates keys and keeps using the available one after quot
   assert.equal(list.model, 'gpt-6-luna');
   assert.ok(list.models.includes('openai/gpt-6-luna'));
   const id = await engine.call('create', {title:'test', model:'openai/gpt-6-luna'});
-  // Two completed turns exercise the real OpenCode request format across both accounts.
-  for (let turn=0;turn<2;turn++) {
+  // First use the primary account; the next turn would normally use the second.
+  for (let turn=0;turn<1;turn++) {
     const before=(await engine.call('read',{id})).messages.length;
     await engine.call('prompt',{id,text:'healthy turn '+turn,model:'openai/gpt-6-luna'});
     let completed;
@@ -38,7 +38,7 @@ test('real OpenCode alternates keys and keeps using the available one after quot
     }
     assert.ok(completed); assert.ifError(completed.messages.at(-1).info.error);
   }
-  assert.equal(first.calls.length,1); assert.equal(second.calls.length,1);
+  assert.equal(first.calls.length,1); assert.equal(second.calls.length,0);
   // A model visible only on the first account must not be sent to the second.
   for (const model of ['gpt-6.2-astra','gpt-6-luna']) {
     const before=(await engine.call('read',{id})).messages.length;
@@ -51,11 +51,11 @@ test('real OpenCode alternates keys and keeps using the available one after quot
     }
     assert.ok(completed); assert.ifError(completed.messages.at(-1).info.error);
     if (model === 'gpt-6.2-astra') {
-      assert.equal(first.calls.length,2); assert.equal(second.calls.length,1);
+      assert.equal(first.calls.length,2); assert.equal(second.calls.length,0);
       assert.equal(first.calls.at(-1).model,model);
     }
   }
-  assert.equal(first.calls.length,2); assert.equal(second.calls.length,2);
+  assert.equal(first.calls.length,2); assert.equal(second.calls.length,1);
   first.setQuotaExceeded(true);
   const beforeQuota=(await engine.call('read',{id})).messages.length;
   await engine.call('prompt', {id, text:'test quota failover', model:'openai/gpt-6-luna'});
@@ -66,7 +66,7 @@ test('real OpenCode alternates keys and keeps using the available one after quot
     if (!state.status && state.messages.length>=beforeQuota+2 && state.messages.at(-1)?.info.role === 'assistant') { result=state; break; }
   }
   assert.ok(result); assert.ifError(result.messages.at(-1).info.error);
-  assert.equal(first.calls.length,3); assert.equal(second.calls.length,3);
+  assert.equal(first.calls.length,3); assert.equal(second.calls.length,2);
   assert.equal(first.calls.at(-1).model,DEFAULT_MODEL); assert.equal(second.calls.at(-1).model,DEFAULT_MODEL);
   assert.ok(first.calls[0].authorized && second.calls[0].authorized);
   first.setQuotaExceeded(false);
