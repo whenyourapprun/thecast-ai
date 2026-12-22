@@ -394,27 +394,15 @@ async function dispatch(request, settings, action, args) {
   }
   if (action === 'prompt') {
     const routeText = typeof args.text === 'string' ? args.text : '';
-    const decision = routeText ? await routerPost('/route', { text: routeText }) : null;
-    let requested = args.model === undefined ? sessionModel(session) : args.model;
-    // Paid default is gpt-6-luna; escalate to sol only for hard design judgment.
-    if (decision?.lane === 'paid1' || decision?.lane === 'paid2' || (typeof requested === 'string' && !requested.startsWith('ollama/'))) {
-      const hard = /설계|아키텍처|architecture|design decision/i.test(routeText);
-      const provider = decision?.lane === 'paid2' ? 'openai-thecast' : (typeof requested === 'string' && requested.startsWith('openai-thecast/') ? 'openai-thecast' : 'openai');
-      requested = provider + '/' + (hard ? SOL_62 : model);
-    }
-    if (decision?.lane === 'local' && !args.image && !args.pdf) {
-      const localModel = decision.model === 'qwen4:thecast-16k' && ollama?.models?.['qwen4:thecast-64k'] ? 'qwen4:thecast-64k' : decision.model && ollama?.models?.[decision.model] ? decision.model
-        : ollama?.models?.['qwen4:thecast-64k'] ? 'qwen4:thecast-64k' : null;
-      if (localModel) requested = 'ollama/' + localModel;
-    }
-    let selected = await selectModel(settings, requested, args.image);
+    const requested = args.model === undefined ? sessionModel(session) : args.model;
+    const selected = await selectModel(settings, requested, args.image);
     // The selected provider no longer identifies the billed account after failover.
     if (selected.providerID !== 'ollama' && !settings.failoverEnabled) {
       routerPost('/ledger', {
-        key: decision?.lane === 'paid2' ? 'paid2' : 'paid1',
+        key: selected.providerID === 'openai-thecast' ? 'paid2' : 'paid1',
         model: selected.providerID + '/' + selected.id,
         input_tokens: Math.ceil(routeText.length / 4), output_tokens: null, est_cost_usd: null,
-        lane: decision?.lane || 'paid1', reason: decision?.reason || ''
+        lane: selected.providerID === 'openai-thecast' ? 'paid2' : 'paid1', reason: ''
       });
     }
     const levels = settings.reasoningModels?.[selected.providerID + '/' + selected.id] || [];
@@ -422,43 +410,7 @@ async function dispatch(request, settings, action, args) {
     let choice = args.variant;
     if (choice !== undefined && !['auto', ...REASONING_LEVELS].includes(choice)) throw new Error('추론 강도를 확인하세요.');
     if (choice === undefined || !levels.includes(choice)) choice = levels.includes(DEFAULT_REASONING) ? DEFAULT_REASONING : undefined;
-    let text = valid(args.text, /\S/);
-    // Rust unit plan: actually execute each local unit, then merge with results.
-    const units = decision?.plan?.units;
-    if (Array.isArray(units) && units.length > 1 && !args.image && !args.pdf) {
-      const results = [];
-      for (const u of units) {
-        if (u.kind === '합치기') continue;
-        await routerPost('/plan/progress', { index: u.index, status: 'running' });
-        let out = '';
-        if (u.lane === 'local' && u.model) {
-          try {
-            const r = await fetch('http://127.0.0.1:11434/api/generate', { method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ model: u.model, stream: false,
-                prompt: '원본 질문: ' + routeText.slice(0, 600) + '\n이 단위만 짧게 처리하세요: ' + u.task +
-                  (results.length ? '\n이전 단위 결과: ' + results.map(x => x.out).join(' / ').slice(0, 800) : '') }),
-              signal: AbortSignal.timeout(180000) });
-            const j = await r.json().catch(() => ({}));
-            out = String(j.response || '').trim().slice(0, 1200);
-          } catch (e) { out = '(단위 실행 실패: ' + e.message + ')'; }
-        } else {
-          out = '(유료 단위: 합치기 단계에서 처리)';
-        }
-        results.push({ u, out });
-        await routerPost('/plan/progress', { index: u.index, status: 'done' });
-      }
-      const lines = results.map(({u, out}) => (u.index + 1) + '. [' + u.kind + '/' + u.lane + ' ' + (u.model || '') + '] ' + u.task + '\n결과: ' + out);
-      text = '[단위 실행 결과 - Rust 조정]\n' + lines.join('\n') +
-        '\n위 단위 결과를 근거로 원본 질문에 최종 답만 합쳐 답하세요. 숫자는 단위 결과를 그대로 쓰세요.\n\n원본 질문: ' + text;
-      if (!/설계|아키텍처/i.test(routeText) && settings.paidModels.includes('openai/' + model)) {
-        selected = { providerID: 'openai', id: model };
-      }
-    }
-    // Status bar: mark the unit that the queued prompt will execute.
-    const mergeUnit = Array.isArray(units) ? units.find(u => u.kind === '합치기') : null;
-    const execUnit = mergeUnit || (Array.isArray(units) && units.length === 1 ? units[0] : null);
-    if (execUnit) await routerPost('/plan/progress', { index: execUnit.index, status: 'running' });
+    const text = valid(args.text, /\S/);
     if (text.length > 200000) throw new Error('메시지가 너무 깁니다.');
     const parts = [{ type: 'text', text }];
     if (args.pdf !== undefined) {

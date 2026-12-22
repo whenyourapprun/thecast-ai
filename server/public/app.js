@@ -320,7 +320,7 @@ $('balanceDialog').onclose = async function () {
 
 function isVisibleModel(value) {
   if (value.startsWith('ollama/')) return true;
-  if (/^(?:openai|openai-thecast)\/gpt-(?:5\.4-mini|6-luna)$/.test(value)) return true;
+  if (/^(?:openai|openai-thecast)\/gpt-(?:5\.4-mini|5\.6-luna|6-luna)$/.test(value)) return true;
   const version = /^(?:openai|openai-thecast)\/gpt-(\d+)(?:\.(\d+))?(?:-|$)/.exec(value);
   const major = Number(version?.[1]);
   return major > 6 || (major === 6 && Number(version[2] || 0) >= 2);
@@ -357,16 +357,15 @@ function updateModel(list) {
   const active = sessions.find(s => s.id === current);
   models = (list.models || []).filter(isVisibleModel);
   if (list.reasoning) reasoning = list.reasoning;
-  const fallback = models.includes(defaultModel) ? defaultModel : models[0] || '';
+  // Never silently default to a different paid model when Luna is unavailable.
+  const hasPaidModel = models.some(value => /^(?:openai|openai-thecast)\//.test(value));
+  const fallback = models.includes(defaultModel) ? defaultModel : hasPaidModel ? '' : models[0] || '';
   if (current && !submitting) {
     modelChoice = localStorage.getItem(preference + '.' + current) || active?.model || fallback;
   } else if (!modelChoice) {
     const saved = localStorage.getItem(preference);
-    const provider = saved?.split('/')[0];
-    modelChoice = saved && !models.includes(saved)
-      ? models.find(value => value === provider + '/gpt-6-luna') ||
-        models.find(value => value.startsWith(provider + '/')) || saved
-      : saved || fallback;
+    // Keep a previously selected but unavailable model visible as unavailable.
+    modelChoice = saved || fallback;
   }
   // A missing local model must never silently switch a conversation to a paid API.
   const available = models.includes(modelChoice);

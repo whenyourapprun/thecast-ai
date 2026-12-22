@@ -10,8 +10,8 @@ const { startEngine, DEFAULT_MODEL } = require('../engine');
 const { mockOpenAI } = require('./mock-openai');
 
 test('real OpenCode routes the default model through priority quota failover', { timeout:30000 }, async t => {
-  const first = await mockOpenAI({models:[DEFAULT_MODEL]});
-  const second = await mockOpenAI({models:[DEFAULT_MODEL]});
+  const first = await mockOpenAI({models:[DEFAULT_MODEL, 'gpt-5.6-luna', 'gpt-5.4-mini']});
+  const second = await mockOpenAI({models:[DEFAULT_MODEL, 'gpt-5.6-luna', 'gpt-5.4-mini']});
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'thecast-failover-'));
   let engine;
   t.after(async () => {
@@ -38,4 +38,17 @@ test('real OpenCode routes the default model through priority quota failover', {
   assert.equal(first.calls.length,1); assert.equal(second.calls.length,1);
   assert.equal(first.calls[0].model,DEFAULT_MODEL); assert.equal(second.calls[0].model,DEFAULT_MODEL);
   assert.ok(first.calls[0].authorized && second.calls[0].authorized);
+  first.setQuotaExceeded(false);
+  for (const model of ['gpt-5.6-luna', 'gpt-5.4-mini']) {
+    const before=(await engine.call('read',{id})).messages.length;
+    await engine.call('prompt',{id, text:'시스템 아키텍처 설계 검토', model:'openai/'+model});
+    let completed;
+    for (let i=0;i<100;i++) {
+      await delay(100);
+      const state=await engine.call('read',{id});
+      if (!state.status && state.messages.length>=before+2) { completed=state; break; }
+    }
+    assert.ok(completed); assert.ifError(completed.messages.at(-1).info.error);
+    assert.equal(first.calls.at(-1).model,model);
+  }
 });
