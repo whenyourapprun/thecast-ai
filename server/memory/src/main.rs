@@ -1,3 +1,6 @@
+mod metrics;
+mod ollama;
+
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::{env, io::{self, Read}, path::Path, time::Duration};
@@ -72,7 +75,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
-fn main() { if run().is_err() { eprintln!("memory operation failed"); std::process::exit(1); } }
+fn main() {
+    if env::args().nth(1).as_deref() == Some("--metrics") {
+        if metrics::run().is_err() { std::process::exit(1); }
+    } else if env::args().nth(1).as_deref() == Some("--ollama") {
+        if ollama::run().is_err() { std::process::exit(1); }
+    } else if run().is_err() { eprintln!("memory operation failed"); std::process::exit(1); }
+}
 
 #[cfg(test)]
 mod tests {

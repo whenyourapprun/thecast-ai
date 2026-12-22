@@ -57,7 +57,7 @@ function compactHistory(result, known) {
 }
 
 function createServer(engine, hostMetrics = createHostMetrics()) {
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
@@ -96,6 +96,8 @@ function createServer(engine, hostMetrics = createHostMetrics()) {
       res.end(JSON.stringify({ error: message }));
     }
   });
+  server.once('close', () => hostMetrics?.close?.());
+  return server;
 }
 
 async function main() {
