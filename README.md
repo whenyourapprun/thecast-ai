@@ -1,5 +1,7 @@
 # THECAST-AI
 
+현재 설치본은 [v2.0.12 릴리스](https://github.com/whenyourapprun/thecast-ai-download/releases/tag/v2.0.12)에서 받을 수 있습니다. 새 릴리스는 `thecast-ai` 저장소에서 관리하도록 전환합니다. 기존 설치본의 자동 업데이트는 이전 저장소를 확인하므로 전환 버전을 이전 저장소에도 제공해야 합니다.
+
 DeepSeek Harness를 브라우저 탭이 아니라 **독립 데스크톱 애플리케이션**으로 실행하는 크로스플랫폼 셸입니다.
 리눅스 · Windows · macOS에서 동일한 소스로 빌드됩니다.
 
