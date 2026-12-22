@@ -2,6 +2,12 @@
 
 설치 파일과 새 릴리스는 [THECAST-AI 릴리스](https://github.com/whenyourapprun/thecast-ai/releases/latest)에서 제공합니다. 기존 설치본의 자동 업데이트를 위해 전환 버전 2.0.13은 이전 다운로드 저장소에도 제공합니다.
 
+THECAST-AI 2.x는 OpenCode 서버에 연결하는 Electron 데스크톱 앱입니다. 서버의 모델, API 키와 검증 방법은 [서버 안내](server/README.md)를 참고하세요.
+
+로컬 개발은 `npm ci`, `npm start`를 사용하고, 데스크톱 검증은 `npm run check`, `npm test`로 실행합니다. 설치본은 Linux, Windows, macOS에서 각각 `npm run dist:linux`, `npm run dist:win`, `npm run dist:mac`으로 빌드합니다.
+
+> 아래 내용은 이전 1.x의 DeepSeek Harness 연결에 관한 보관 문서입니다. 현재 2.x의 연결 방식이나 요구 사항으로 사용하지 마세요.
+
 DeepSeek Harness를 브라우저 탭이 아니라 **독립 데스크톱 애플리케이션**으로 실행하는 크로스플랫폼 셸입니다.
 리눅스 · Windows · macOS에서 동일한 소스로 빌드됩니다.
 
