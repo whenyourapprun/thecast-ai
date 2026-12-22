@@ -11,10 +11,9 @@ fn classify(line: &str) -> Option<&'static str> {
     let l = line.trim();
     let lower = l.to_lowercase();
     if l.chars().count() < 6 || l.chars().count() > 240 || l.contains('?') || l.contains('？') ||
-        l.contains('\n') || l.contains('`') || l.contains("http") || l.contains('@') ||
-        l.chars().any(|c| c.is_control()) || l.chars().filter(|c| c.is_ascii_digit()).count() >= 8 { return None; }
-    // Refuse whole statements that could contain credentials or sensitive personal data.
-    let blocked = ["비밀번호", "암호", "인증번호", "주민등록", "여권", "신용카드", "계좌번호", "api 키", "api key", "apikey", "secret", "password", "token", "credential", "private key", "bearer ", "sk-", "건강", "질병", "진단", "성적 지향", "정치", "종교", "주민번호", "전화번호", "주소", "생년월일", "이메일", "email"];
+        l.contains('\n') || l.contains('`') || l.chars().any(|c| c.is_control()) { return None; }
+    // Avoid putting obvious access credentials into long-lived prompt context.
+    let blocked = ["비밀번호", "암호", "인증번호", "api 키", "api key", "apikey", "secret", "password", "token", "credential", "private key", "bearer ", "sk-"];
     if blocked.iter().any(|s| lower.contains(s)) { return None; }
     let uncertainty = ["할까", "일까", "생각 중", "고민", "미정", "아직", "가능하면", "제안", "검토", "예정", "가정", "예를 들어", "만약", "아니라면", "아닌가", "이번만", "이번에는", "오늘만", "한 번만", "예시", "예를 들면"];
     if uncertainty.iter().any(|s| lower.contains(s)) { return None; }
@@ -22,7 +21,7 @@ fn classify(line: &str) -> Option<&'static str> {
         return Some("decision");
     }
     let scope = ["항상", "앞으로", "기본적으로", "기본은", "기본값은", "기본 모델은", "선호해", "선호합니다", "prefer ", "always "];
-    let directive = ["해줘", "해주세요", "해 주세요", "사용해", "써줘", "써 주세요", "해라", "한다", "합니다", "좋아", "선호", "이다", "입니다", "하지마", "하지 마", "사용하지", "로 해", "으로 해", "prefer ", "always "];
+    let directive = ["해줘", "해주세요", "해 주세요", "사용해", "써줘", "써 주세요", "보내줘", "보내 주세요", "해라", "한다", "합니다", "좋아", "선호", "이다", "입니다", "하지마", "하지 마", "사용하지", "로 해", "으로 해", "prefer ", "always "];
     if scope.iter().any(|s| lower.contains(s)) && directive.iter().any(|s| lower.contains(s)) { Some("preference") } else { None }
 }
 
@@ -81,6 +80,10 @@ mod tests {
     #[test] fn conservative_classification() {
         assert_eq!(classify("항상 한국어로 대답해줘"), Some("preference"));
         assert_eq!(classify("기본 모델은 Luna로 결정했어"), Some("decision"));
+        assert_eq!(classify("항상 hello@example.com 으로 이메일을 보내줘"), Some("preference"));
+        assert_eq!(classify("항상 20261222 형식으로 날짜를 써줘"), Some("preference"));
+        assert_eq!(classify("항상 건강 관련 답변은 한국어로 해줘"), Some("preference"));
+        assert_eq!(classify("항상 https://example.com 을 사용해줘"), Some("preference"));
         for s in ["항상 한국어로 답할까?", "아직 영어로 결정했는지 고민 중", "항상 API 키는 sk-123으로 해줘", "항상 비밀번호는 1234로 해줘", "항상 알려줘\nsecret", "오늘 날씨는 어때"] { assert_eq!(classify(s), None, "{s}"); }
     }
 }
