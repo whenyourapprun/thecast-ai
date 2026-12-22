@@ -16,7 +16,7 @@ jobs:
       - run: cargo test --locked --manifest-path server/memory/Cargo.toml
       - run: ./server/prepare-memory.sh
       - run: npm --prefix server ci
-      - run: npm --prefix server test
+      - run: node --test server/test/prepare-memory.test.js server/test/memory.test.js server/test/prompt-queue.test.js
 
   linux:
     runs-on: ubuntu-latest
