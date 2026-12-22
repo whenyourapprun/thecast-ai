@@ -16,4 +16,6 @@
 
 저장과 검색에 별도 모델 호출이나 임베딩은 사용하지 않는다. 매 요청에 최대 8개, 총 800자 이하의 선호와 질문에 단어가 일치하는 결정을 현재 대화에 전달하므로 일반적인 입력 토큰 비용은 소량 늘어날 수 있다. 오래된 정보와 충돌하면 현재 요청이 우선한다. 기억 처리에 실패해도 대화는 계속된다. 모델이나 API 키 선택과 기존 실패 전환은 바꾸지 않는다.
 
-배포 전 `cargo build --locked --release --manifest-path server/memory/Cargo.toml`로 대상 서버 아키텍처에 맞는 바이너리를 빌드하고 `server/thecast-memory`로 설치한다. `cargo test --locked --manifest-path server/memory/Cargo.toml` 및 `npm --prefix server test`로 검증한다. 테스트 시 서버 옆의 바이너리가 있어야 통합 테스트가 실행된다.
+서버 배포본에 `memory/`와 `prepare-memory.sh`를 포함한다. `thecast-memory-build.conf`를 `thecast-opencode.service.d/`와 `thecast-member@.service.d/`에 설치하고 `systemctl --user daemon-reload`를 실행한다. 이후 서비스가 시작될 때 소스나 Rust 도구 버전이 바뀌었거나 바이너리가 없으면 Cargo 잠금 파일을 사용해 자동 빌드하고 원자적으로 설치한다. 동시 시작은 파일 잠금으로 직렬화하고, 변함없는 바이너리는 재빌드하지 않는다. 빌드 실패 시 대화 서비스는 시작되며 기존 바이너리가 있으면 그대로 남는다. 기존 바이너리도 없다면 기억 기능은 사용할 수 없다. 오류는 서비스 저널에서 확인하고 수정 후 서비스를 다시 시작해야 새 바이너리가 적용된다. Rust 도구와 잠금 파일에 필요한 의존성이 서버에서 이용 가능해야 한다.
+
+검증: `cargo test --locked --manifest-path server/memory/Cargo.toml` 및 `npm --prefix server test`. 서버 옆의 바이너리가 있어야 기억 통합 테스트가 실행된다.
