@@ -15,7 +15,7 @@ const { execFileSync, spawn } = require('node:child_process');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 
-const REPO = 'whenyourapprun/thecast-ai-download';
+const REPO = 'whenyourapprun/thecast-ai';
 const API = 'https://api.github.com/repos/' + REPO + '/releases/latest';
 const APP_NAME = 'THECAST-AI';
 
@@ -182,7 +182,7 @@ async function check(interactive) {
         defaultId: 0,
         cancelId: 0
       }).then((r) => {
-        if (r.response === 1) shell.openExternal('https://github.com/whenyourapprun/thecast-ai-download/releases/latest');
+        if (r.response === 1) shell.openExternal('https://github.com/whenyourapprun/thecast-ai/releases/latest');
       });
     }
     return;
@@ -255,7 +255,7 @@ async function check(interactive) {
         defaultId: 0,
         cancelId: 0
       }).then((r) => {
-        if (r.response === 1) shell.openExternal('https://github.com/whenyourapprun/thecast-ai-download/releases/latest');
+        if (r.response === 1) shell.openExternal('https://github.com/whenyourapprun/thecast-ai/releases/latest');
       });
     }
   } finally {
