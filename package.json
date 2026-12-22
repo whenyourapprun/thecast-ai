@@ -1,7 +1,7 @@
 {
   "name": "thecast-ai",
   "productName": "THECAST-AI",
-  "version": "1.0.37",
+  "version": "2.0.12",
   "description": "THECAST-AI — DeepSeek Harness desktop application (Linux / Windows / macOS)",
   "main": "src/main.js",
   "author": {
