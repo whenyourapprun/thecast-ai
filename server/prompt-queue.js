@@ -4,7 +4,7 @@ const { randomBytes, randomUUID } = require('node:crypto');
 
 // Only one server process owns the engine. Serialize mutations per conversation,
 // including asynchronous model checks, so a later Enter cannot overtake one.
-function createPromptQueue(request, checkModel, notify, onProviderError, onProviderSuccess) {
+function createPromptQueue(request, checkModel, notify, onProviderError, onProviderSuccess, memory) {
   const states = new Map();
   const locks = new Map();
   const receipts = new Map();
@@ -76,7 +76,14 @@ function createPromptQueue(request, checkModel, notify, onProviderError, onProvi
   async function send(id, payload, messageID = newMessageID()) {
     // Correlate the eventual assistant reply even if prompt_async returns
     // before the engine first reports 'busy'.
-    await request('/session/' + id + '/prompt_async', { ...payload, messageID });
+    let submitted = payload;
+    if (memory) {
+      try { submitted = await memory.prepare(payload); } catch {}
+    }
+    await request('/session/' + id + '/prompt_async', { ...submitted, messageID });
+    if (memory) {
+      try { await memory.capture(payload.parts[0].text); } catch {}
+    }
     return { messageID, model:modelKey(payload), startedAt:Date.now() };
   }
 

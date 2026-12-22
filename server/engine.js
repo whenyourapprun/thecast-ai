@@ -7,6 +7,7 @@ const path = require('node:path');
 const readline = require('node:readline');
 
 const { createPromptQueue } = require('./prompt-queue');
+const { createMemory } = require('./memory');
 const { startOpenAIFailover } = require('./openai-failover');
 const { ensureAvailable } = require('./ollama');
 const DEFAULT_MODEL = 'gpt-6-luna';
@@ -262,10 +263,11 @@ async function startEngine({ binary, workspace, state, model = DEFAULT_MODEL, ap
   verified.catch(() => { failover?.close(); stop(); });
   const listeners = new Set();
   // Failover happens before a response starts, avoiding replay of a tool-using turn.
+  const memory = createMemory(state);
   const queue = createPromptQueue(request, selected => selected.providerID === 'ollama' ?
     ensureAvailable(ollama, selected.modelID) : undefined, id => {
       for (const notify of listeners) notify(id);
-    });
+    }, undefined, undefined, memory);
   child.once('exit', () => { queue.close(); failover?.close(); });
   return {
     ready: verified, child,
@@ -282,7 +284,7 @@ async function startEngine({ binary, workspace, state, model = DEFAULT_MODEL, ap
     stop() { queue.close(); failover?.close(); stop(); },
     async call(action, args = {}) {
       await verified;
-      const cfg = { model, paidModels, reasoningModels, ollama, workspace, configured: Boolean(apiKey), queue, failoverEnabled: Boolean(failover) };
+      const cfg = { model, paidModels, reasoningModels, ollama, workspace, configured: Boolean(apiKey), queue, memory, failoverEnabled: Boolean(failover) };
       const execute = () => dispatch(request, cfg, action, args);
       if (!['prompt','abort','queueRemove','queueResume','queueSteer'].includes(action)) return execute();
       return queue.serial(valid(args.id, /^ses[a-zA-Z0-9_-]+$/), execute);
@@ -342,6 +344,12 @@ async function dispatch(request, settings, action, args) {
     return { model, models, pdfModels: settings.paidModels, reasoning: { default: DEFAULT_REASONING, models: settings.reasoningModels }, workspace, configured, status: Object.fromEntries(Object.entries(status).map(([id, s]) => [id, { type: s.type }])), sessions: sessions
       .filter(s => s.directory === workspace && !s.parentID && !s.time.archived)
       .map(s => ({ id:s.id, title:s.title, time:s.time, cost:s.cost, model:sessionModel(s) })) };
+  }
+  if (action === 'memoryList') return settings.memory.list();
+  if (action === 'memoryClear') return settings.memory.clear();
+  if (action === 'memoryDelete') {
+    if (!Number.isSafeInteger(args.memoryID) || args.memoryID < 1) throw new Error('잘못된 요청입니다.');
+    return settings.memory.delete(args.memoryID);
   }
   if (action === 'files') {
     const query = valid(args.query, /^[^\0\r\n]{0,100}$/);
