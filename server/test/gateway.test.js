@@ -93,3 +93,14 @@ test('Rust gateway policy matches the prior fallback for owner, origin and metho
     assert.deepEqual(await get(a),await get(b),method+' '+route);
   }
 });
+
+test('Rust gateway keeps concurrent owner decisions isolated', {skip:!fs.existsSync(path.resolve(__dirname,'../thecast-memory')),timeout:10000},async t=>{
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'tc-policy-concurrent-')),socket=path.join(tmp,'s.sock');
+  const backend=http.createServer((_req,res)=>res.writeHead(204).end());backend.listen(socket);await once(backend,'listening');
+  const server=http.createServer((req,res)=>gateway(req,res,req.url,{e:req.headers['x-test-user']},'owner',socket,path.resolve(__dirname,'../thecast-memory')));
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(()=>{server.close();server.closeAllConnections();backend.close();backend.closeAllConnections();fs.rmSync(tmp,{recursive:true,force:true});});
+  const base='http://127.0.0.1:'+server.address().port;
+  const replies=await Promise.all(Array.from({length:80},(_,i)=>fetch(base+'/opencode/ready',{headers:{'x-test-user':i%2?'other':'owner'}})));
+  for(let i=0;i<replies.length;i++)assert.equal(replies[i].status,i%2?403:204);
+});
