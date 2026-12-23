@@ -44,6 +44,10 @@ async function createRustPromptQueue(request, checkModel, notify, onProviderErro
   }
   const empty=()=>({snapshot:{paused:'',items:[]},active:null,itemCount:0,failures:0});
   function put(id,view,changed=false) {
+    for(const item of view.snapshot.items){
+      item.text=JSON.parse(item.textJson);delete item.textJson;
+      if(item.filenameJson!==undefined){item.filename=JSON.parse(item.filenameJson);delete item.filenameJson;}
+    }
     if(!view.active&&!view.itemCount) views.delete(id);else views.set(id,view);
     if(changed)notify(id);
     return view;
@@ -51,6 +55,12 @@ async function createRustPromptQueue(request, checkModel, notify, onProviderErro
   async function mutate(id,op,extra={},changed=false) {return put(id,await rpc(op,id,extra),changed);}
   function snapshot(id) {return views.get(id)?.snapshot || {paused:'',items:[]};}
   function modelKey(payload) {return payload.model.providerID+'/'+payload.model.modelID;}
+  function itemSummary(payload){
+    const second=payload.parts[1];
+    return {textJson:JSON.stringify(payload.parts[0].text.slice(0,140)),model:modelKey(payload),
+      image:Boolean(second?.mime?.startsWith('image/')||second?.url?.startsWith('data:image/')),
+      ...(second?.filename!==undefined?{filenameJson:JSON.stringify(second.filename)}:{})};
+  }
   function newMessageID(){return 'msg_'+(BigInt(Date.now())<<12n).toString(16)+randomBytes(7).toString('hex');}
   async function send(id,payload,messageID=newMessageID()) {
     let submitted=payload;
@@ -83,10 +93,11 @@ async function createRustPromptQueue(request, checkModel, notify, onProviderErro
       if(info?.role!=='assistant'||info.parentID!==state.active.messageID||!info.time.completed)throw new Error('아직 응답 완료를 확인할 수 없습니다.');
       const full=(onProviderSuccess||onProviderError)?await rpc('active',id):null;
       state=await mutate(id,'complete',{error:false});
-      if(!info.error && onProviderSuccess && full?.payload){try{onProviderSuccess(full.payload);}catch{}}
-      if(info.error && onProviderError && !full?.retried && full?.payload){
-        const alternate=await onProviderError(full.payload,info.error).catch(()=>null);
-        if(alternate){await checkModel(alternate.model);const active={...(await send(id,alternate)),payload:alternate,retried:true};await mutate(id,'activate',{active},true);return;}
+      const previous=full?.payloadJson?JSON.parse(full.payloadJson):null;
+      if(!info.error && onProviderSuccess && previous){try{onProviderSuccess(previous);}catch{}}
+      if(info.error && onProviderError && !full?.retried && previous){
+        const alternate=await onProviderError(previous,info.error).catch(()=>null);
+        if(alternate){await checkModel(alternate.model);const active={...(await send(id,alternate)),payloadJson:JSON.stringify(alternate),retried:true};await mutate(id,'activate',{active},true);return;}
       }
       if(info.error)state=await mutate(id,'pause',{reason:'이전 작업이 중지되었거나 실패했습니다.'});
     }
@@ -95,9 +106,10 @@ async function createRustPromptQueue(request, checkModel, notify, onProviderErro
       const [permissions,questions]=await Promise.all([request('/permission'),request('/question')]);
       if([...permissions,...questions].some(item=>item.sessionID===id))return;
       const nextItem=await rpc('item',id);
+      const payload=JSON.parse(nextItem.payloadJson);
       try{
-        await checkModel(nextItem.payload.model);if(closed)return;
-        const active={...(await send(id,nextItem.payload)),payload:nextItem.payload};
+        await checkModel(payload.model);if(closed)return;
+        const active={...(await send(id,payload)),payloadJson:nextItem.payloadJson};
         await mutate(id,'sent',{key:nextItem.key,active});
       }catch{
         if(dead)throw new Error('대기열 상태를 확인하지 못했습니다.');
@@ -111,11 +123,11 @@ async function createRustPromptQueue(request, checkModel, notify, onProviderErro
     const state=views.get(id)||empty();
     if(state.active||state.itemCount){
       const bytes=Buffer.byteLength(payload.parts[0].text)+(payload.parts[1]?.url.length||0);
-      await mutate(id,'enqueue',{key:randomUUID(),payload,bytes,token},true);
+      await mutate(id,'enqueue',{key:randomUUID(),payloadJson:JSON.stringify(payload),summary:itemSummary(payload),bytes,token},true);
     }else{
       const status=(await request('/session/status'))[id];
       if(status&&status.type!=='idle')throw new Error('이 세션에서 다른 작업이 진행 중입니다. 잠시 후 다시 보내세요.');
-      const active={...(await send(id,payload)),payload};
+      const active={...(await send(id,payload)),payloadJson:JSON.stringify(payload)};
       await mutate(id,'activate',{active,token},true);
     }
     schedule(id);return snapshot(id);
@@ -124,7 +136,7 @@ async function createRustPromptQueue(request, checkModel, notify, onProviderErro
     const state=views.get(id)||empty();
     if(!state.snapshot.items.some(item=>item.key===key))throw new Error('이미 처리된 요청입니다.');
     if(!state.active||state.active.messageID!==turn||state.snapshot.paused)throw new Error('현재 작업이 변경되었거나 멈췄습니다. 대기열을 다시 확인하세요.');
-    const item=await rpc('item',id,{key}),payload=item.payload;
+    const item=await rpc('item',id,{key}),payload=JSON.parse(item.payloadJson);
     if(state.active.model!==modelKey(payload))throw new Error('현재 작업과 같은 모델의 메시지만 바로 지시할 수 있습니다.');
     await checkModel(payload.model);
     const status=(await request('/session/status'))[id];

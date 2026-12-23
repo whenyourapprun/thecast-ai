@@ -24,8 +24,10 @@ function createVerifier(secret,idleMs,ttlMs,fallback,helper=defaultHelper) {
         if(line.length>65536)throw Error('oversized');
         const msg=JSON.parse(line);
         if(!state.ready){if(msg.ready!==true)throw Error('invalid');state.ready=true;return;}
-        const item=state.pending.get(msg.id);if(!item||!(msg.session===null||typeof msg.session==='object'&&!Array.isArray(msg.session)))throw Error('invalid');
-        state.pending.delete(msg.id);clearTimeout(item.timer);item.resolve({session:msg.session});
+        const item=state.pending.get(msg.id);if(!item||!(msg.sessionJson===null||typeof msg.sessionJson==='string'))throw Error('invalid');
+        const session=msg.sessionJson===null?null:JSON.parse(msg.sessionJson);
+        if(session!==null&&(typeof session!=='object'||Array.isArray(session)))throw Error('invalid');
+        state.pending.delete(msg.id);clearTimeout(item.timer);item.resolve({session});
       }catch{fail();}
     });
     child.once('error',fail);child.once('exit',fail);child.stdin.on('error',fail);state.fail=fail;

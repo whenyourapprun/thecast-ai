@@ -21,6 +21,7 @@ async function fixture(t,opts={}){
     if(mode[key]==='redirect'){res.writeHead(302,{location:'http://example.test/'}).end();return;}
     if(mode[key]==='hold-headers'){res.once('close',()=>closed++);await hold; if(!res.destroyed)res.end('late');return;}
     if(mode[key]==='hold-stream'){res.once('close',()=>closed++);res.writeHead(200,{'content-type':'text/event-stream'});res.write('data: first\n\n');await hold;if(!res.destroyed)res.end('data: last\n\n');return;}
+    if(mode[key]==='quota-surrogate'){res.writeHead(429,{'content-type':'application/json'}).end(JSON.stringify({error:{code:'insufficient_quota',message:'\ud800'}}));return;}
     if(mode[key]!=='ok'){res.writeHead(429,{'content-type':'application/json','retry-after':'17','x-request-id':'fixture'});res.end(JSON.stringify({error:{code:mode[key]}}));return;}
     res.writeHead(200,{'content-type':'text/event-stream','x-request-id':'fixture'});res.end('data: done\n\n');
   });
@@ -127,4 +128,12 @@ test('Rust streaming proxy preserves a large attachment request', {skip:!fs.exis
   const body=JSON.stringify({model:'fixture',input:'A'.repeat(8*1024*1024)});
   const r=await fetch(proxy.endpoint+'/responses',{method:'POST',headers:{authorization:'Bearer '+proxy.token,'content-type':'application/json'},body});
   assert.equal(r.status,200);assert.equal(await r.text(),'data: done\n\n');assert.equal(received,Buffer.byteLength(body));
+});
+test('Rust proxy preserves model eligibility and quota handling with unusual UTF-16 message data', {skip:!fs.existsSync(binary),timeout:10000},async t=>{
+  const f=await fixture(t,{first:['first-only','shared'],second:['second-only','shared']});
+  let r=await f.send('first-only');assert.equal(r.status,200);await r.text();
+  r=await f.send(undefined,{body:JSON.stringify({model:'first-only',input:'\ud800'})});assert.equal(r.status,200);await r.text();
+  assert.deepEqual(f.calls,['first','first']);
+  f.mode.second='quota-surrogate';r=await f.send('shared');assert.equal(r.status,200);await r.text();
+  assert.deepEqual(f.calls.slice(-2),['second','first']);
 });

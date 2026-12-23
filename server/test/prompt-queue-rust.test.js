@@ -181,3 +181,12 @@ test('Rust queue keeps sessions and duplicate-submission receipts separate', {sk
   assert.equal(sent.length,2);assert.equal(queue.snapshot(first).items.length,1);assert.equal(queue.snapshot(second).items.length,0);
   assert.equal(queue.snapshot(first).items[0].text,'first-pending');
 });
+
+test('queue preserves UTF-16 edge cases in messages, snapshot and attachment filename', {skip:!hasRust,timeout:10000},async t=>{
+  const f=await fixture(t);await f.queue.submit(id,make('first'));
+  const text='a'.repeat(139)+'😀'+'\ud800 end',next=make(text);
+  next.parts.push({type:'file',mime:'image/png',filename:'name-\ud800.png',url:'data:image/png;base64,YQ=='});
+  const snap=await f.queue.submit(id,next);
+  assert.equal(snap.items[0].text,text.slice(0,140));assert.equal(snap.items[0].filename,next.parts[1].filename);
+  f.status='idle';await delay(1000);assert.equal(f.sent.length,2);assert.equal(f.sent[1].parts[0].text,text);assert.equal(f.sent[1].parts[1].filename,next.parts[1].filename);
+});

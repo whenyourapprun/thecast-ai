@@ -21,6 +21,7 @@ test('Rust verifies existing owner and member sessions with matching expiry beha
   const verify=createVerifier(secret,idle,ttl,()=>{fallback++;return null;},binary);
   const cases=[
     {e:'owner@example.test',x:now+3600000},
+    {e:'owner@example.test',x:now+3600000,n:'name-\ud800'},
     {e:'member@example.test',x:0,ox:now+ttl,activeAt:now,member:{id:'sample'}},
     {e:'owner@example.test',x:now+3600000,ox:now+ttl},
     {e:'owner@example.test',x:now-1000},

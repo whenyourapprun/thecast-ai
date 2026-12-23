@@ -11,6 +11,12 @@ struct Account { key:String, endpoint:String, #[serde(default)] models:Vec<Strin
 #[derive(Deserialize)]
 #[serde(rename_all="camelCase")]
 struct Config { token:String, accounts:Vec<Account>, cooldown_ms:u64 }
+#[derive(Deserialize)]
+struct ModelOnly { model:Option<String> }
+#[derive(Deserialize)]
+struct ErrorOnly { error:Option<ErrorCode> }
+#[derive(Deserialize)]
+struct ErrorCode { code:Option<String> }
 #[derive(Clone)]
 struct Quota { body:String, content_type:Option<HeaderValue> }
 #[derive(Default)]
@@ -49,7 +55,7 @@ fn select(app:&Arc<App>, attempted:&[usize], eligible:&[usize])->Option<(usize,P
     None
 }
 fn is_quota(body:&str)->bool {
-    let code=serde_json::from_str::<serde_json::Value>(body).ok().and_then(|v|v.get("error")?.get("code")?.as_str().map(str::to_owned));
+    let code=serde_json::from_str::<ErrorOnly>(body).ok().and_then(|v|v.error?.code);
     matches!(code.as_deref(),Some("insufficient_quota"|"credit_balance_exhausted"|"organization_spend_limit_exceeded"|"project_spend_limit_exceeded"|"api_key_spend_limit_exceeded"|"organization_usage_limit_exceeded"))
 }
 fn selected_headers(from:&HeaderMap, names:&[header::HeaderName])->HeaderMap {
@@ -63,7 +69,9 @@ async fn handle(State(app):State<Arc<App>>, req:Request)->Response<Body> {
     let content=req.headers().get(header::CONTENT_TYPE).cloned().unwrap_or_else(||HeaderValue::from_static("application/json"));
     let accept=req.headers().get(header::ACCEPT).cloned().unwrap_or_else(||HeaderValue::from_static("application/json"));
     let body=match to_bytes(req.into_body(),64*1024*1024).await { Ok(b)=>b,Err(_)=>return reply(StatusCode::PAYLOAD_TOO_LARGE,Body::empty()) };
-    let model=serde_json::from_slice::<serde_json::Value>(&body).ok().and_then(|v|v.get("model")?.as_str().map(str::to_owned));
+    // Ignore message bodies while reading the model: JavaScript permits lone
+    // UTF-16 surrogates in user text, which must not hide a valid model ID.
+    let model=serde_json::from_slice::<ModelOnly>(&body).ok().and_then(|v|v.model);
     let known=model.as_ref().map(|m|app.accounts.iter().any(|a|a.models.contains(m))).unwrap_or(false);
     let eligible:Vec<_>=app.accounts.iter().enumerate().filter_map(|(i,a)|if !known || model.as_ref().map(|m|a.models.contains(m)).unwrap_or(false) {Some(i)} else {None}).collect();
     let mut attempted=Vec::new();
@@ -128,4 +136,9 @@ mod tests { use super::*; #[test] fn quota_codes_require_exact_code() {
     assert!(is_quota(r#"{"error":{"code":"insufficient_quota"}}"#));
     assert!(!is_quota(r#"{"error":{"code":"rate_limit_exceeded","type":"insufficient_quota"}}"#));
     assert!(!is_quota("not-json"));
+    assert!(is_quota(r#"{"error":{"code":"insufficient_quota","message":"\ud800"}}"#));
+}
+#[test] fn model_is_read_without_decoding_unrelated_message_text() {
+    let body=br#"{"model":"chosen","input":"\ud800"}"#;
+    assert_eq!(serde_json::from_slice::<ModelOnly>(body).unwrap().model.as_deref(),Some("chosen"));
 }}

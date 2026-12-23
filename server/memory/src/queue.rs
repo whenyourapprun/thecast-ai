@@ -2,13 +2,11 @@
 use serde_json::{json, Map, Value};
 use std::{collections::{HashMap,HashSet,VecDeque},io::{self,BufRead,Write}};
 
-struct Item { key:String, payload:Value, bytes:u64 }
+struct Item { key:String, payload_json:String, bytes:u64, summary:Value }
 #[derive(Default)]
 struct Session { active:Option<Value>, items:Vec<Item>, paused:String, failures:u64 }
 #[derive(Default)]
 struct Queue { sessions:HashMap<String,Session>, receipts:HashSet<String>, receipt_order:VecDeque<String>, waiting:u64 }
-fn model(payload:&Value)->String { format!("{}/{}",payload["model"]["providerID"].as_str().unwrap_or(""),payload["model"]["modelID"].as_str().unwrap_or("")) }
-fn text_prefix(text:&str)->String {String::from_utf16_lossy(&text.encode_utf16().take(140).collect::<Vec<_>>())}
 fn snapshot(s:Option<&Session>)->Value {
     let mut out=Map::new();
     if let Some(active)=s.and_then(|x|x.active.as_ref()) {
@@ -21,14 +19,8 @@ fn snapshot(s:Option<&Session>)->Value {
     out.insert("paused".into(),json!(s.map(|x|x.paused.as_str()).unwrap_or("")));
     let mut items=Vec::new();
     if let Some(state)=s { for item in &state.items {
-        let parts=item.payload.get("parts").and_then(Value::as_array);
-        let first=parts.and_then(|p|p.first()).and_then(|p|p.get("text")).and_then(Value::as_str).unwrap_or("");
-        let second=parts.and_then(|p|p.get(1));
-        let image=second.and_then(|p|p.get("mime")).and_then(Value::as_str).map(|v|v.starts_with("image/")).unwrap_or(false)
-            || second.and_then(|p|p.get("url")).and_then(Value::as_str).map(|v|v.starts_with("data:image/")).unwrap_or(false);
-        let mut item_view=Map::new();item_view.insert("key".into(),json!(item.key));item_view.insert("text".into(),json!(text_prefix(first)));
-        item_view.insert("image".into(),json!(image));item_view.insert("model".into(),json!(model(&item.payload)));
-        if let Some(filename)=second.and_then(|p|p.get("filename")) {item_view.insert("filename".into(),filename.clone());}
+        let mut item_view=item.summary.as_object().cloned().unwrap_or_default();
+        item_view.insert("key".into(),json!(item.key));
         items.push(Value::Object(item_view));
     }}
     out.insert("items".into(),Value::Array(items));Value::Object(out)
@@ -55,7 +47,7 @@ impl Queue {
                 let bytes=req.get("bytes").and_then(Value::as_u64).ok_or("invalid")?;
                 let s=self.sessions.entry(id.to_owned()).or_default();
                 if s.items.len()>=20 || self.waiting.checked_add(bytes).map(|v|v>64*1024*1024).unwrap_or(true){return Err("full");}
-                s.items.push(Item{key:string(req,"key")?.into(),payload:req.get("payload").ok_or("invalid")?.clone(),bytes});self.waiting+=bytes;
+                s.items.push(Item{key:string(req,"key")?.into(),payload_json:string(req,"payloadJson")?.into(),summary:req.get("summary").ok_or("invalid")?.clone(),bytes});self.waiting+=bytes;
                 self.remember(id,req.get("token").and_then(Value::as_str));Ok(view(self,id))
             }
             "activate"=>{
@@ -66,7 +58,7 @@ impl Queue {
             "item"=>{
                 let s=self.sessions.get(id).ok_or("missing")?;
                 let item=if let Some(k)=req.get("key").and_then(Value::as_str){s.items.iter().find(|i|i.key==k)}else{s.items.first()}.ok_or("missing")?;
-                Ok(json!({"key":item.key,"payload":item.payload}))
+                Ok(json!({"key":item.key,"payloadJson":item.payload_json}))
             }
             "complete"=>{
                 if let Some(s)=self.sessions.get_mut(id){s.active=None;if req.get("error").and_then(Value::as_bool).unwrap_or(false){s.paused="이전 작업이 중지되었거나 실패했습니다.".into();}}
@@ -117,9 +109,9 @@ pub fn run()->io::Result<()> {
 }
 #[cfg(test)]
 mod tests {use super::*;#[test]fn bounds_and_receipts(){let mut q=Queue::default();
-    let req=json!({"op":"enqueue","session":"ses_a","token":"t","key":"k","bytes":3,"payload":{"model":{"providerID":"x","modelID":"y"},"parts":[{"text":"hello"}]}});
+    let req=json!({"op":"enqueue","session":"ses_a","token":"t","key":"k","bytes":3,"payloadJson":"{}","summary":{"textJson":"\"hello\"","model":"x/y","image":false}});
     assert!(q.execute(&req).is_ok());assert_eq!(q.execute(&json!({"op":"seen","session":"ses_a","token":"t"})).unwrap(),true);
     assert_eq!(snapshot(q.sessions.get("ses_a"))["items"][0]["model"],"x/y");
-    assert!(q.execute(&json!({"op":"enqueue","session":"ses_b","key":"x","bytes":67108865,"payload":{}})).is_err());
+    assert!(q.execute(&json!({"op":"enqueue","session":"ses_b","key":"x","bytes":67108865,"payloadJson":"{}","summary":{}})).is_err());
     assert!(q.execute(&json!({"op":"remove","session":"ses_a","key":"k"})).is_ok());assert_eq!(q.waiting,0);
 }}
