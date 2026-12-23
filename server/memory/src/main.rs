@@ -1,5 +1,9 @@
+mod gateway;
 mod metrics;
 mod ollama;
+mod proxy;
+mod queue;
+mod sso;
 
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -76,7 +80,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 fn main() {
-    if env::args().nth(1).as_deref() == Some("--metrics") {
+    if env::args().nth(1).as_deref() == Some("--sso-verify") {
+        if sso::run().is_err() { std::process::exit(1); }
+    } else if env::args().nth(1).as_deref() == Some("--queue") {
+        if queue::run().is_err() { std::process::exit(1); }
+    } else if env::args().nth(1).as_deref() == Some("--openai-proxy") {
+        if proxy::run().is_err() { std::process::exit(1); }
+    } else if env::args().nth(1).as_deref() == Some("--gateway-policy") {
+        if gateway::run().is_err() { std::process::exit(1); }
+    } else if env::args().nth(1).as_deref() == Some("--metrics") {
         if metrics::run().is_err() { std::process::exit(1); }
     } else if env::args().nth(1).as_deref() == Some("--ollama") {
         if ollama::run().is_err() { std::process::exit(1); }

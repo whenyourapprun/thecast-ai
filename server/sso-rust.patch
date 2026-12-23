@@ -1,0 +1,11 @@
+--- a/server.js
++++ b/server.js
+@@ -431,7 +431,7 @@
+   if (p === '/opencode' || p.startsWith('/opencode/')) {
+     const owner = loadAdmin()?.email?.trim().toLowerCase();
+     let socket = '/run/user/' + process.getuid() + '/thecast-opencode/engine.sock';
+-    const signed = verifyCookie(cookies[COOKIE], true);
++    const signed = await require('./opencode-sso-rust').verify(cookies[COOKIE], SECRET, APP_IDLE_MS, OPENCODE_TTL_MS, v => verifyCookie(v, true));
+     const member = isHttps(req) && castAdmin.validMember(signed?.member);
+     // Generic SSO cookies from other users must go through app-specific QR approval.
+     const appSession = member || (signed && !signed.member && owner && signed.e === owner) ? signed : null;

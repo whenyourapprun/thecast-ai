@@ -20,7 +20,7 @@ test('startup builder caches, serializes, rebuilds changes and preserves last go
 if [ "$1" = "--version" ]; then echo fake-cargo-1; exit 0; fi
 [ "$FAKE_CARGO_FAIL" != 1 ] || exit 1
 while [ "$#" -gt 0 ]; do if [ "$1" = "--target-dir" ]; then shift; out="$1"; fi; shift; done
-printf 'build\\n' >> "$FAKE_COUNT"
+printf '%s\\n' "$out" >> "$FAKE_COUNT"
 sleep 0.2
 mkdir -p "$out/release"
 printf 'fake executable\\n' > "$out/release/thecast-memory"
@@ -34,6 +34,8 @@ printf 'fake executable\\n' > "$out/release/thecast-memory"
   fs.writeFileSync(code,'second');
   assert.deepEqual(await Promise.all([run(),run(),run()]),[0,0,0]);
   assert.equal(builds(),2,'concurrent starts share a single build');
+  const targets=fs.readFileSync(count,'utf8').trim().split('\n');
+  assert.notEqual(targets[0],targets[1],'changed source cannot reuse Cargo artifacts from a previous fingerprint');
   fs.writeFileSync(binary,'damaged'); assert.equal(await run(),0); assert.equal(builds(),3,'modified binary is repaired');
   const good=fs.readFileSync(binary,'utf8'); fs.writeFileSync(code,'third');
   assert.notEqual(await run({FAKE_CARGO_FAIL:'1'}),0); assert.equal(fs.readFileSync(binary,'utf8'),good,'failed build retains the installed binary');

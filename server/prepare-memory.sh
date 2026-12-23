@@ -33,13 +33,16 @@ if [ -x "$binary" ] && [ -f "$stamp" ]; then
   fi
 fi
 
-cargo build --locked --release --manifest-path "$source_dir/Cargo.toml" --target-dir "$cache_dir/target"
+# A deployment can preserve an older source mtime. Isolate Cargo artifacts by
+# source/toolchain fingerprint so changed source can never reuse stale objects.
+target_dir="$cache_dir/target/$fingerprint"
+cargo build --locked --release --manifest-path "$source_dir/Cargo.toml" --target-dir "$target_dir"
 # Install atomically so running services see either the previous binary or the complete new one.
 tmp_binary=$(mktemp "$server_dir/.thecast-memory.XXXXXX")
 tmp_stamp=''
 cleanup() { rm -f "$tmp_binary" ${tmp_stamp:+"$tmp_stamp"}; }
 trap cleanup EXIT
-install -m 700 "$cache_dir/target/release/thecast-memory" "$tmp_binary"
+install -m 700 "$target_dir/release/thecast-memory" "$tmp_binary"
 mv -f "$tmp_binary" "$binary"
 tmp_stamp=$(mktemp "$server_dir/.thecast-memory-stamp.XXXXXX")
 printf '%s %s\n' "$fingerprint" "$(sha256sum "$binary" | cut -d ' ' -f 1)" > "$tmp_stamp"
