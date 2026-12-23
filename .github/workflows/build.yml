@@ -16,7 +16,7 @@ jobs:
       - run: cargo test --locked --manifest-path server/memory/Cargo.toml
       - run: ./server/prepare-memory.sh
       - run: npm --prefix server ci
-      - run: node --test --test-concurrency=2 server/test/prepare-memory.test.js server/test/memory.test.js server/test/host-metrics.test.js server/test/ollama-rust.test.js server/test/sso-rust.test.js server/test/gateway.test.js server/test/openai-failover.test.js server/test/openai-rust.test.js server/test/prompt-queue.test.js server/test/prompt-queue-rust.test.js
+      - run: node --test --test-concurrency=2 server/test/prepare-memory.test.js server/test/memory.test.js server/test/host-metrics.test.js server/test/ollama-rust.test.js server/test/sso-rust.test.js server/test/sso-prestart.test.js server/test/gateway.test.js server/test/openai-failover.test.js server/test/openai-rust.test.js server/test/prompt-queue.test.js server/test/prompt-queue-rust.test.js
 
   linux:
     runs-on: ubuntu-latest
