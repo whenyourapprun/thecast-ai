@@ -7,6 +7,7 @@ const path = require('node:path');
 const readline = require('node:readline');
 
 const { createPromptQueue } = require('./prompt-queue');
+const { createRustPromptQueue } = require('./prompt-queue-rust');
 const { createMemory } = require('./memory');
 const { startOpenAIFailover } = require('./openai-failover');
 const { ensureAvailable } = require('./ollama');
@@ -264,10 +265,16 @@ async function startEngine({ binary, workspace, state, model = DEFAULT_MODEL, ap
   const listeners = new Set();
   // Failover happens before a response starts, avoiding replay of a tool-using turn.
   const memory = createMemory(state);
-  const queue = createPromptQueue(request, selected => selected.providerID === 'ollama' ?
-    ensureAvailable(ollama, selected.modelID) : undefined, id => {
-      for (const notify of listeners) notify(id);
-    }, undefined, undefined, memory);
+  const checkModel = selected => selected.providerID === 'ollama' ? ensureAvailable(ollama, selected.modelID) : undefined;
+  const notify = id => { for (const listener of listeners) listener(id); };
+  let queue;
+  try {
+    queue = await createRustPromptQueue(request, checkModel, notify, undefined, undefined, memory,
+      () => { failover?.close(); stop(); });
+  } catch {
+    // Compatibility during upgrades or when the helper cannot start.
+    queue = createPromptQueue(request, checkModel, notify, undefined, undefined, memory);
+  }
   child.once('exit', () => { queue.close(); failover?.close(); });
   return {
     ready: verified, child,

@@ -4,6 +4,9 @@ const http = require('node:http');
 const { randomBytes, timingSafeEqual } = require('node:crypto');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
+const { spawn } = require('node:child_process');
+const { createInterface } = require('node:readline');
+const path = require('node:path');
 
 // Explicit billing and spend-limit rejections prove no model work started.
 const QUOTA_CODES = new Set([
@@ -12,7 +15,7 @@ const QUOTA_CODES = new Set([
   'api_key_spend_limit_exceeded', 'organization_usage_limit_exceeded'
 ]);
 // Never replay a network failure or a response that has begun streaming.
-async function startOpenAIFailover(accounts, { cooldownMs = 5 * 60_000, now = Date.now } = {}) {
+async function startJsFailover(accounts, { cooldownMs = 5 * 60_000, now = Date.now, authToken } = {}) {
   if (!Array.isArray(accounts) || accounts.length === 0) throw new Error('OpenAI accounts required');
   const state = accounts.map(() => ({ retryAt:0, probing:false, lastQuota:null }));
   let next = 0;
@@ -40,7 +43,7 @@ async function startOpenAIFailover(accounts, { cooldownMs = 5 * 60_000, now = Da
     res.writeHead(429, headers);
     res.end(last?.body || JSON.stringify({error:{code:'insufficient_quota',message:'No API account is currently available.'}}));
   }
-  const token = randomBytes(32).toString('hex');
+  const token = authToken || randomBytes(32).toString('hex');
   const tokenBuffer = Buffer.from('Bearer ' + token);
   const server = http.createServer(async (req, res) => {
     const auth = Buffer.from(req.headers.authorization || '');
@@ -125,6 +128,71 @@ async function startOpenAIFailover(accounts, { cooldownMs = 5 * 60_000, now = Da
   });
   return { token, endpoint:'http://127.0.0.1:' + server.address().port + '/v1',
     close() { server.close(); server.closeAllConnections(); } };
+}
+
+async function startRust(accounts, cooldownMs, token) {
+  const binary=path.join(__dirname,'thecast-memory');
+  const env={};
+  for (const key of ['PATH','SSL_CERT_FILE','SSL_CERT_DIR','NODE_EXTRA_CA_CERTS']) if (process.env[key]) env[key]=process.env[key];
+  const child=spawn(binary,['--openai-proxy'],{env,stdio:['pipe','pipe','ignore'],windowsHide:true});
+  child.stdin.on('error',()=>{});
+  const lines=createInterface({input:child.stdout,crlfDelay:Infinity});
+  let settled=false;
+  try {
+    const port=await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>finish(new Error('proxy startup timeout')),15000);
+      function finish(error,value) { if(settled)return; settled=true;clearTimeout(timer);error?reject(error):resolve(value); }
+      child.once('error',err=>finish(err));
+      child.once('exit',()=>finish(new Error('proxy stopped')));
+      lines.once('line',line=>{
+        try {const value=JSON.parse(line).port;if(!Number.isInteger(value)||value<1||value>65535)throw Error('invalid port');finish(null,value);}
+        catch(err){finish(err);}
+      });
+      child.stdin.write(JSON.stringify({accounts,token,cooldownMs})+'\n');
+    });
+    return { child, endpoint:'http://127.0.0.1:'+port+'/v1', close(){child.kill();} };
+  } catch(error) {child.kill();throw error;}
+}
+
+// The public loopback endpoint remains stable if the isolated Rust process
+// exits. Existing requests are never replayed; later requests use the old
+// implementation until the owning engine restarts.
+async function startOpenAIFailover(accounts, options = {}) {
+  if (!Array.isArray(accounts) || accounts.length === 0) throw new Error('OpenAI accounts required');
+  if (options.now) return startJsFailover(accounts,options);
+  const cooldownMs=options.cooldownMs ?? 5*60_000;
+  const token=randomBytes(32).toString('hex');
+  let rust;
+  try { rust=await startRust(accounts,cooldownMs,token); }
+  catch { return startJsFailover(accounts,{...options,authToken:token}); }
+  if (options.onRustStart) options.onRustStart(rust.child);
+  let stopped=false, fallback;
+  let alive=rust.child.exitCode===null && rust.child.signalCode===null;
+  rust.child.once('exit',()=>{alive=false;});
+  async function target() {
+    if (alive) return rust.endpoint;
+    fallback ||= startJsFailover(accounts,{...options,authToken:token});
+    return (await fallback).endpoint;
+  }
+  const server=http.createServer(async (req,res)=>{
+    try {
+      const endpoint=await target();
+      if (stopped || res.destroyed) return;
+      const url=new URL(endpoint.slice(0,-3)+req.url);
+      const headers={};
+      for(const name of ['authorization','content-type','accept']) if(req.headers[name]!==undefined) headers[name]=req.headers[name];
+      const upstream=http.request(url,{method:req.method,headers},response=>{
+        res.writeHead(response.statusCode,response.headers);
+        response.on('error',()=>res.destroy());response.pipe(res);
+      });
+      res.once('close',()=>upstream.destroy());
+      upstream.on('error',()=>{if(!res.headersSent&&!res.destroyed)res.writeHead(502).end();else if(!res.destroyed)res.destroy();});
+      req.pipe(upstream);
+    } catch { if(!res.headersSent&&!res.destroyed)res.writeHead(502).end(); }
+  });
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);}).catch(err=>{rust.close();throw err;});
+  return {token,implementation:'rust',endpoint:'http://127.0.0.1:'+server.address().port+'/v1',
+    close(){stopped=true;server.close();server.closeAllConnections();rust.close();fallback?.then(x=>x.close()).catch(()=>{});} };
 }
 
 module.exports = { startOpenAIFailover };

@@ -21,7 +21,8 @@ test('gateway enforces owner and origin, strips cookies and supports events over
     async watch(_signal, notify) { notify('ses_test'); }
   });
   backend.on('request', req => { receivedCookie = req.headers.cookie; });
-  const proxy = http.createServer((req,res) => gateway(req, res, req.url, session, owner, socket));
+  const helper = path.resolve(__dirname, '../thecast-memory');
+  const proxy = http.createServer((req,res) => gateway(req, res, req.url, session, owner, socket, helper));
   t.after(() => {
     for (const server of [backend, proxy]) { server.close(); server.closeAllConnections(); }
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -67,4 +68,28 @@ test('history transport resends changed prefixes after a tool update or compacti
   const edit = compactHistory({ messages:[a,{ text:'edited' },c] }, next.known);
   assert.equal(edit.offset, 0);
   assert.equal(compactHistory({ messages:[c] }, edit.known).offset, 0);
+});
+
+test('Rust gateway policy matches the prior fallback for owner, origin and methods', {skip:!fs.existsSync(path.resolve(__dirname,'../thecast-memory')),timeout:15000}, async t=>{
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'tc-policy-'));
+  const socket=path.join(tmp,'s.sock');let session=null,owner='owner@example.test';
+  const backend=http.createServer((_q,res)=>res.end('ok'));
+  backend.listen(socket);await once(backend,'listening');
+  const serve=helper=>http.createServer((req,res)=>gateway(req,res,req.url,session,owner,socket,helper));
+  const a=serve(path.resolve(__dirname,'../thecast-memory')),b=serve(path.join(tmp,'missing'));
+  a.listen(0,'127.0.0.1');b.listen(0,'127.0.0.1');await Promise.all([once(a,'listening'),once(b,'listening')]);
+  t.after(()=>{for(const s of [a,b,backend]){s.close();s.closeAllConnections();}fs.rmSync(tmp,{recursive:true,force:true});});
+  const fixtures=[
+    [null,owner,'GET','/opencode/'],[null,owner,'GET','/opencode/ready'],
+    [{e:'other'},owner,'GET','/opencode/'],[{e:owner},'','GET','/opencode/'],
+    [{e:owner},owner,'GET','/opencode'],[{e:owner},owner,'GET','/opencode/app.js'],
+    [{e:owner},owner,'POST','/opencode/ready'],[{e:owner},owner,'POST','/opencode/api'],
+    [{e:owner},owner,'GET','/opencode/api'],[{e:owner},owner,'POST','/opencode/api',true]
+  ];
+  for(const [s,o,method,route,valid] of fixtures){
+    session=s;owner=o;
+    const headers=valid?{origin:'https://llm.blacksmithio.com','content-type':'application/json','x-thecast':'1'}:{};
+    const get=async server=>{const r=await fetch('http://127.0.0.1:'+server.address().port+route,{method,headers,redirect:'manual',...(method==='POST'?{body:'{}'}:{})});return {status:r.status,location:r.headers.get('location'),login:r.headers.get('x-thecast-opencode'),text:await r.text()};};
+    assert.deepEqual(await get(a),await get(b),method+' '+route);
+  }
 });
