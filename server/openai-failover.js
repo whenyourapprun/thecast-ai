@@ -75,15 +75,31 @@ async function startJsFailover(accounts, { cooldownMs = 5 * 60_000, now = Date.n
     keyStats.updatedAt = at; saveKeyStats(statsFile, keyStats);
   }
 
-  function selectAccount(attempted, eligible) {
+  function preferredIndex(promptCacheKey, eligible) {
+    if (typeof promptCacheKey !== 'string' || !promptCacheKey || promptCacheKey.length > 160) return null;
+    const choices = [...eligible];
+    if (!choices.length) return null;
+    let hash = 0xcbf29ce484222325n;
+    for (const byte of Buffer.from(promptCacheKey)) {
+      hash ^= BigInt(byte);
+      hash = BigInt.asUintN(64, hash * 0x100000001b3n);
+    }
+    return choices[Number(hash % BigInt(choices.length))];
+  }
+  function selectAccount(attempted, eligible, preferred) {
     const time = now();
+    const order = [];
+    if (preferred !== null) order.push(preferred);
     for (let offset = 0; offset < accounts.length; offset++) {
       const index = (next + offset) % accounts.length;
+      if (!order.includes(index)) order.push(index);
+    }
+    for (const index of order) {
       const item = state[index];
       if (!eligible.has(index) || attempted.has(index) || item.probing || item.retryAt > time) continue;
       const probe = item.retryAt !== 0;
       if (probe) item.probing = true;
-      next = (index + 1) % accounts.length;
+      if (preferred === null) next = (index + 1) % accounts.length;
       return { index, probe };
     }
     return null;
@@ -119,14 +135,19 @@ async function startJsFailover(accounts, { cooldownMs = 5 * 60_000, now = Date.n
       }
       const body = Buffer.concat(chunks);
       // Respect per-account model access when discovery knows the selected model.
-      let model;
-      try { model = JSON.parse(body)?.model; } catch { /* preserve upstream validation */ }
+      let model, promptCacheKey;
+      try {
+        const parsed = JSON.parse(body);
+        model = parsed?.model;
+        promptCacheKey = parsed?.prompt_cache_key;
+      } catch { /* preserve upstream validation */ }
       const known = typeof model === 'string' && accounts.some(account => account.models?.includes(model));
       const eligible = new Set(accounts.flatMap((account,index) => !known || account.models?.includes(model) ? [index] : []));
       let response;
       const attempted = new Set();
+      const preferred = preferredIndex(promptCacheKey, eligible);
       while (true) {
-        const selection = selectAccount(attempted, eligible);
+        const selection = selectAccount(attempted, eligible, preferred);
         if (!selection) { forwardQuota(res, eligible); return; }
         const { index, probe } = selection;
         const item = state[index], account = accounts[index];

@@ -12,7 +12,7 @@ struct Account { key:String, endpoint:String, #[serde(default)] models:Vec<Strin
 #[serde(rename_all="camelCase")]
 struct Config { token:String, accounts:Vec<Account>, cooldown_ms:u64, #[serde(default)] stats_file:Option<String> }
 #[derive(Deserialize)]
-struct ModelOnly { model:Option<String> }
+struct RequestRouting { model:Option<String>, prompt_cache_key:Option<String> }
 #[derive(Deserialize)]
 struct ErrorOnly { error:Option<ErrorCode> }
 #[derive(Deserialize)]
@@ -91,15 +91,31 @@ fn quota_response(app:&App, eligible:&[usize])->Response<Body> {
     if let Some(at)=at { let remaining=at.saturating_sub(now(app)); builder=builder.header(header::RETRY_AFTER,((remaining+999)/1000).max(1).to_string()); }
     builder.body(Body::from(last.map(|q|q.body.clone()).unwrap_or_else(||"{\"error\":{\"code\":\"insufficient_quota\",\"message\":\"No API account is currently available.\"}}".into()))).unwrap()
 }
-fn select(app:&Arc<App>, attempted:&[usize], eligible:&[usize])->Option<(usize,Probe)> {
+fn preferred_index(prompt_cache_key:Option<&str>, eligible:&[usize])->Option<usize> {
+    let key=prompt_cache_key.filter(|value|!value.is_empty() && value.len()<=160)?;
+    if eligible.is_empty() { return None; }
+    // OpenCode uses the session ID as prompt_cache_key. Keep one task on one
+    // account so its prompt cache and rate-limit behaviour stay coherent;
+    // different tasks still spread across accounts. Quota failover below can
+    // temporarily move a task when its preferred account is unavailable.
+    let mut hash=0xcbf29ce484222325u64;
+    for byte in key.bytes() { hash^=byte as u64; hash=hash.wrapping_mul(0x100000001b3); }
+    Some(eligible[(hash as usize)%eligible.len()])
+}
+fn select(app:&Arc<App>, attempted:&[usize], eligible:&[usize], preferred:Option<usize>)->Option<(usize,Probe)> {
     let mut pool=lock(app);let len=app.accounts.len();
+    let mut order=Vec::with_capacity(len);
+    if let Some(index)=preferred { order.push(index); }
     for offset in 0..len {
         let index=(pool.next+offset)%len;
+        if !order.contains(&index) { order.push(index); }
+    }
+    for index in order {
         let item=&pool.accounts[index];
         if !eligible.contains(&index)||attempted.contains(&index)||item.probing||item.retry_at>now(app) { continue; }
         let probe=item.retry_at!=0;
         if probe { pool.accounts[index].probing=true; }
-        pool.next=(index+1)%len;
+        if preferred.is_none() { pool.next=(index+1)%len; }
         return Some((index,Probe{app:Arc::clone(app),index,active:probe,finished:false}));
     }
     None
@@ -121,12 +137,15 @@ async fn handle(State(app):State<Arc<App>>, req:Request)->Response<Body> {
     let body=match to_bytes(req.into_body(),64*1024*1024).await { Ok(b)=>b,Err(_)=>return reply(StatusCode::PAYLOAD_TOO_LARGE,Body::empty()) };
     // Ignore message bodies while reading the model: JavaScript permits lone
     // UTF-16 surrogates in user text, which must not hide a valid model ID.
-    let model=serde_json::from_slice::<ModelOnly>(&body).ok().and_then(|v|v.model);
+    let routing=serde_json::from_slice::<RequestRouting>(&body).ok();
+    let model=routing.as_ref().and_then(|v|v.model.clone());
+    let prompt_cache_key=routing.as_ref().and_then(|v|v.prompt_cache_key.clone());
     let known=model.as_ref().map(|m|app.accounts.iter().any(|a|a.models.contains(m))).unwrap_or(false);
     let eligible:Vec<_>=app.accounts.iter().enumerate().filter_map(|(i,a)|if !known || model.as_ref().map(|m|a.models.contains(m)).unwrap_or(false) {Some(i)} else {None}).collect();
+    let preferred=preferred_index(prompt_cache_key.as_deref(),&eligible);
     let mut attempted=Vec::new();
     loop {
-        let Some((index,mut probe))=select(&app,&attempted,&eligible) else { return quota_response(&app,&eligible); };
+        let Some((index,mut probe))=select(&app,&attempted,&eligible,preferred) else { return quota_response(&app,&eligible); };
         attempted.push(index);let account=&app.accounts[index];
         record_attempt(&app,index,model.as_deref());
         let upstream=app.client.post(format!("{}{}",account.endpoint,path)).header(header::AUTHORIZATION,format!("Bearer {}",account.key))
@@ -204,6 +223,15 @@ mod tests { use super::*; #[test] fn quota_codes_require_exact_code() {
     assert!(!serde_json::to_string(&stats).unwrap().contains("key"));
 }
 #[test] fn model_is_read_without_decoding_unrelated_message_text() {
-    let body=br#"{"model":"chosen","input":"\ud800"}"#;
-    assert_eq!(serde_json::from_slice::<ModelOnly>(body).unwrap().model.as_deref(),Some("chosen"));
-}}
+    let body=br#"{"model":"chosen","prompt_cache_key":"ses_one","input":"\ud800"}"#;
+    let routing=serde_json::from_slice::<RequestRouting>(body).unwrap();
+    assert_eq!(routing.model.as_deref(),Some("chosen"));
+    assert_eq!(routing.prompt_cache_key.as_deref(),Some("ses_one"));
+}
+#[test] fn same_task_prefers_same_account() {
+    let eligible=vec![0,1];
+    assert_eq!(preferred_index(Some("ses_one"),&eligible),preferred_index(Some("ses_one"),&eligible));
+    assert_eq!(preferred_index(None,&eligible),None);
+    assert_eq!(preferred_index(Some("ses_one"),&[1]),Some(1));
+}
+}

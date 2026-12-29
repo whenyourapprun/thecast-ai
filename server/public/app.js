@@ -756,7 +756,7 @@ function render(data) {
 // Actual execution comes from the selected model and the key proxy's last
 // recorded attempt. A stale router plan never decides the visible lane.
 function laneLabel(lane) {
-  return {local:'로컬', gpu:'GPU큐', paid1:'유료1', paid2:'유료2'}[lane] || lane || '확인 중';
+  return {local:'로컬', paid1:'유료1', paid2:'유료2'}[lane] || lane || '확인 중';
 }
 function formatExecutionTime(value) {
   if (!value) return '없음';
