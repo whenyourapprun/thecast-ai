@@ -110,7 +110,11 @@ fn graphics(shared: &Arc<(Mutex<GpuState>,Condvar)>) -> Value {
 }
 fn plan() -> Option<Value> {
     let home=env::var_os("HOME")?;
-    let raw=fs::read_to_string(std::path::PathBuf::from(home).join(".local/state/thecast-ai/router-state.json")).ok()?;
+    let path=std::path::PathBuf::from(home).join(".local/state/thecast-ai/router-state.json");
+    // A stopped router must not leave a permanent "local" lane on screen.
+    let modified=fs::metadata(&path).ok()?.modified().ok()?;
+    if modified.elapsed().map(|age|age>Duration::from_secs(15)).unwrap_or(false) { return None; }
+    let raw=fs::read_to_string(path).ok()?;
     let state:Value=serde_json::from_str(&raw).ok()?;
     let p=state.get("plan")?;
     if p.get("total")?.as_f64()? < 1.0 { return None; }

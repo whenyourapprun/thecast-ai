@@ -34,6 +34,9 @@ let modelMenu = '';
 let poll;
 let refreshPending = false;
 let refreshing = false;
+let keyUsage = [];
+let execution = null;
+let activePlan = null;
 
 function el(tag, text, cls) {
   const n = document.createElement(tag);
@@ -420,6 +423,7 @@ function chooseModel(value) {
   if (current) localStorage.setItem(preference + '.' + current, modelChoice);
   error();
   updateModel({models, workspace:$('model').title});
+  updateExecutionStatus();
   input.focus();
 }
 modelSelect.onchange = () => chooseModel(modelSelect.value);
@@ -731,6 +735,7 @@ function render(data) {
   const wasBusy = busy;
   busy = Boolean(data.status && data.status.type !== 'idle');
   if (wasBusy && !busy && window.__setLane) window.__setLane('result');
+  updateExecutionStatus();
   startedAt = data.queue?.startedAt || data.messages.findLast(m => m.info.role === 'user')?.info.time.created || Date.now();
   $('progress').textContent = busy ? '작업 중…' : '';
   $('cost').textContent = data.messages.length && Number.isFinite(data.cost) ? '$' + data.cost.toFixed(2) : '';
@@ -746,6 +751,55 @@ function render(data) {
   requests(data);
   controls();
   timeline(data.messages);
+}
+
+// Actual execution comes from the selected model and the key proxy's last
+// recorded attempt. A stale router plan never decides the visible lane.
+function laneLabel(lane) {
+  return {local:'로컬', gpu:'GPU큐', paid1:'유료1', paid2:'유료2'}[lane] || lane || '확인 중';
+}
+function formatExecutionTime(value) {
+  if (!value) return '없음';
+  const date = new Date(value), today = new Date();
+  const time = date.toLocaleTimeString('ko-KR', {hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false});
+  return date.toDateString() === today.toDateString() ? time :
+    (date.getMonth() + 1) + '/' + date.getDate() + ' ' + time.slice(0, 5);
+}
+function actualLane() {
+  if (busy || submitting) {
+    if (modelChoice.startsWith('ollama/')) return 'local';
+    if (/^(?:openai|openai-thecast)\//.test(modelChoice)) return execution?.lane || 'judge';
+  }
+  return window.__laneState;
+}
+function updateExecutionStatus() {
+  const lane = actualLane();
+  document.querySelectorAll('#statusBar .rg-node[data-lane]').forEach(node =>
+    node.classList.toggle('active', node.dataset.lane === lane));
+  const counts = $('taskCounts');
+  const detail = execution ? laneLabel(execution.lane) + (execution.model ? ' · ' + execution.model : '') +
+    ' · ' + formatExecutionTime(execution.lastAttemptAt) : '';
+  if (activePlan) counts.textContent = '단위 ' + activePlan.done + '/' + activePlan.total + (detail ? ' · 실제 ' + detail : '');
+  else if (execution) counts.textContent = ((busy || submitting) ? '실행 ' : '최근 ') + detail;
+  else counts.textContent = (busy || submitting) ? '실행 경로 확인 중' : '실행 기록 없음';
+  counts.title = execution ? '마지막 실제 API 시도 · 상태 ' + (execution.lastStatus ?? '네트워크 오류') : '키별 실행 기록이 아직 없습니다.';
+}
+function updateKeyUsage(list) {
+  keyUsage = Array.isArray(list.keyUsage?.accounts) ? list.keyUsage.accounts : [];
+  execution = list.execution || null;
+  for (const item of keyUsage) {
+    const node = document.querySelector('#statusBar .rg-node[data-lane="' + item.id + '"]');
+    if (!node) continue;
+    node.textContent = laneLabel(item.id) + ' ' + (item.successes || 0);
+    node.title = laneLabel(item.id) + ' 실제 기록 · 시도 ' + (item.attempts || 0) +
+      ' · 성공 ' + (item.successes || 0) + ' · 실패 ' + (item.failures || 0) +
+      ' · 한도 실패 ' + (item.quotaFailures || 0) +
+      ' · 마지막 성공 ' + formatExecutionTime(item.lastSuccessAt) +
+      ' · 마지막 실패 ' + formatExecutionTime(item.lastFailureAt) +
+      (item.lastModel ? ' · 모델 ' + item.lastModel : '') +
+      (item.cooldownUntil > Date.now() ? ' · 재시도 ' + formatExecutionTime(item.cooldownUntil) : '');
+  }
+  updateExecutionStatus();
 }
 
 // Read-only host display: local model availability plus GPU/VRAM from /opencode/host-metrics.
@@ -767,11 +821,10 @@ async function updateHost() {
       text = '로컬 모델 ' + (localModels().length || '없음') +
         ' · GPU ' + (m.gpu != null ? m.gpu + '%' : '–') + vram;
       drawGpuGraph(m.gpu, m.vram);
-      if (m.plan) $('taskCounts').textContent = '단위 ' + m.plan.done + '/' + m.plan.total + (m.plan.lane ? ' · ' + m.plan.lane : '');
-      const running = !!m.plan && m.plan.current != null && (busy || submitting);
-      document.querySelectorAll('#statusBar .rg-node[data-lane]').forEach(n => n.classList.toggle('active', (running && Date.now()-(window.__judgeAt||0)>1500) ? n.dataset.lane === m.plan.lane : n.dataset.lane === window.__laneState));
-    }
-  } catch { /* A metric outage must not disturb the conversation. */ }
+      activePlan = m.plan || null;
+    } else activePlan = null;
+  } catch { activePlan = null; /* A metric outage must not disturb the conversation. */ }
+  updateExecutionStatus();
   $('hostStatus').replaceChildren(chip(text));
 }
 
@@ -814,7 +867,9 @@ async function refresh() {
     if (active !== generation) return;
     sessions = list.sessions;
     pdfModels = Array.isArray(list.pdfModels) ? list.pdfModels : [];
+    updateKeyUsage(list);
     updateModel(list);
+    updateExecutionStatus();
     updateHost();
     if (current && !sessions.some(s => s.id === current)) { select(''); return; }
     sidebar(list.status);
@@ -1069,7 +1124,7 @@ setInterval(() => { if (busy || queued || events.readyState !== EventSource.OPEN
 window.addEventListener('focus', () => schedule());
 schedule();
 
-window.__laneState=null;const __setLane=l=>{window.__laneState=l;document.querySelectorAll('#statusBar .rg-node[data-lane]').forEach(n=>n.classList.toggle('active',n.dataset.lane===l))};document.getElementById('text').addEventListener('input',e=>__setLane(e.target.value.length?'receive':null));document.getElementById('composer').addEventListener('submit',()=>{__setLane('judge');window.__judgeAt=Date.now()},true);
+window.__laneState=null;const __setLane=l=>{window.__laneState=l;updateExecutionStatus()};document.getElementById('text').addEventListener('input',e=>__setLane(e.target.value.length?'receive':null));document.getElementById('composer').addEventListener('submit',()=>{__setLane('judge');window.__judgeAt=Date.now()},true);
 window.__setLane=__setLane;setInterval(updateHost,1500);
 
 

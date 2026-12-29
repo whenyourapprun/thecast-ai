@@ -1,8 +1,8 @@
 //! Local OpenAI streaming proxy with model-aware key rotation.
 //! Credentials arrive only over the parent process's private stdin.
 use axum::{body::{to_bytes, Body}, extract::{Request, State}, http::{header, HeaderMap, HeaderValue, Response, StatusCode}, Router};
-use serde::Deserialize;
-use std::{io::{self, BufRead, Write}, net::Ipv4Addr, sync::{Arc, Mutex}, time::Instant};
+use serde::{Deserialize, Serialize};
+use std::{fs, io::{self, BufRead, Write}, net::Ipv4Addr, path::PathBuf, sync::{Arc, Mutex}, time::{Instant, SystemTime, UNIX_EPOCH}};
 use subtle::ConstantTimeEq;
 use tokio::io::AsyncReadExt;
 
@@ -10,7 +10,7 @@ use tokio::io::AsyncReadExt;
 struct Account { key:String, endpoint:String, #[serde(default)] models:Vec<String> }
 #[derive(Deserialize)]
 #[serde(rename_all="camelCase")]
-struct Config { token:String, accounts:Vec<Account>, cooldown_ms:u64 }
+struct Config { token:String, accounts:Vec<Account>, cooldown_ms:u64, #[serde(default)] stats_file:Option<String> }
 #[derive(Deserialize)]
 struct ModelOnly { model:Option<String> }
 #[derive(Deserialize)]
@@ -22,7 +22,57 @@ struct Quota { body:String, content_type:Option<HeaderValue> }
 #[derive(Default)]
 struct AccountState { retry_at:u64, probing:bool, last_quota:Option<Quota> }
 struct Pool { accounts:Vec<AccountState>, next:usize }
-struct App { token:Vec<u8>, accounts:Vec<Account>, cooldown:u64, start:Instant, pool:Mutex<Pool>, client:reqwest::Client }
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all="camelCase", default)]
+struct KeyStats {
+    id:String, attempts:u64, successes:u64, failures:u64, quota_failures:u64,
+    last_attempt_at:u64, last_success_at:u64, last_failure_at:u64,
+    last_status:Option<u16>, last_model:Option<String>, cooldown_until:u64,
+}
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all="camelCase", default)]
+struct UsageStats { version:u64, updated_at:u64, accounts:Vec<KeyStats> }
+struct App { token:Vec<u8>, accounts:Vec<Account>, cooldown:u64, start:Instant, pool:Mutex<Pool>, stats_file:Option<PathBuf>, stats:Mutex<UsageStats>, client:reqwest::Client }
+fn wall_now()->u64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d|d.as_millis().min(u64::MAX as u128) as u64).unwrap_or(0) }
+fn normalize_stats(mut stats:UsageStats, count:usize)->UsageStats {
+    stats.version=1; stats.accounts.resize_with(count, KeyStats::default); stats.accounts.truncate(count);
+    for (index,item) in stats.accounts.iter_mut().enumerate() {
+        item.id=format!("paid{}",index+1);
+        if item.last_model.as_ref().map(|m|m.len()>160).unwrap_or(false) { item.last_model=None; }
+    }
+    stats
+}
+fn load_stats(path:&Option<PathBuf>, count:usize)->UsageStats {
+    let loaded=path.as_ref().and_then(|p|fs::read_to_string(p).ok()).and_then(|raw|serde_json::from_str(&raw).ok()).unwrap_or_default();
+    normalize_stats(loaded,count)
+}
+fn save_stats(app:&App, stats:&UsageStats) {
+    let Some(path)=&app.stats_file else { return; };
+    let Some(parent)=path.parent() else { return; };
+    if fs::create_dir_all(parent).is_err() { return; }
+    let tmp=path.with_extension(format!("json.tmp-{}",std::process::id()));
+    if let Ok(raw)=serde_json::to_string(stats) {
+        if fs::write(&tmp,raw).is_ok() { let _=fs::rename(&tmp,path); }
+    }
+}
+fn record_attempt(app:&App,index:usize,model:Option<&str>) {
+    let mut stats=app.stats.lock().unwrap_or_else(|e|e.into_inner());
+    let at=wall_now(); let item=&mut stats.accounts[index];
+    item.attempts=item.attempts.saturating_add(1); item.last_attempt_at=at; item.last_model=model.map(str::to_owned);
+    stats.updated_at=at; save_stats(app,&stats);
+}
+fn record_outcome(app:&App,index:usize,status:Option<u16>,quota:bool,cooldown_until:u64) {
+    let mut stats=app.stats.lock().unwrap_or_else(|e|e.into_inner());
+    let at=wall_now(); let item=&mut stats.accounts[index]; item.last_status=status;
+    if status.map(|code|(200..300).contains(&code)).unwrap_or(false) {
+        item.successes=item.successes.saturating_add(1); item.last_success_at=at; item.cooldown_until=0;
+    } else {
+        item.failures=item.failures.saturating_add(1); item.last_failure_at=at;
+        if quota { item.quota_failures=item.quota_failures.saturating_add(1); }
+        if cooldown_until>0 { item.cooldown_until=cooldown_until; }
+    }
+    stats.updated_at=at; save_stats(app,&stats);
+}
 fn now(app:&App)->u64 { app.start.elapsed().as_millis().min(u64::MAX as u128) as u64 + 1 }
 fn lock(app:&App)->std::sync::MutexGuard<'_,Pool> { app.pool.lock().unwrap_or_else(|e|e.into_inner()) }
 struct Probe { app:Arc<App>, index:usize, active:bool, finished:bool }
@@ -78,22 +128,26 @@ async fn handle(State(app):State<Arc<App>>, req:Request)->Response<Body> {
     loop {
         let Some((index,mut probe))=select(&app,&attempted,&eligible) else { return quota_response(&app,&eligible); };
         attempted.push(index);let account=&app.accounts[index];
+        record_attempt(&app,index,model.as_deref());
         let upstream=app.client.post(format!("{}{}",account.endpoint,path)).header(header::AUTHORIZATION,format!("Bearer {}",account.key))
             .header(header::CONTENT_TYPE,content.clone()).header(header::ACCEPT,accept.clone()).body(body.clone()).send().await;
-        let response=match upstream {Ok(r)=>r,Err(_)=>{if probe.active {lock(&app).accounts[index].retry_at=now(&app).saturating_add(app.cooldown);probe.finished=true;}return reply(StatusCode::BAD_GATEWAY,Body::empty());}};
+        let response=match upstream {Ok(r)=>r,Err(_)=>{let cooldown_until=if probe.active {lock(&app).accounts[index].retry_at=now(&app).saturating_add(app.cooldown);probe.finished=true;wall_now().saturating_add(app.cooldown)} else {0};record_outcome(&app,index,None,false,cooldown_until);return reply(StatusCode::BAD_GATEWAY,Body::empty());}};
         if matches!(response.status().as_u16(),301|302|303|307|308) {
-            if probe.active {lock(&app).accounts[index].retry_at=now(&app).saturating_add(app.cooldown);probe.finished=true;}
+            let status=response.status().as_u16();
+            let cooldown_until=if probe.active {lock(&app).accounts[index].retry_at=now(&app).saturating_add(app.cooldown);probe.finished=true;wall_now().saturating_add(app.cooldown)} else {0};
+            record_outcome(&app,index,Some(status),false,cooldown_until);
             return reply(StatusCode::BAD_GATEWAY,Body::empty());
         }
         if response.status()==StatusCode::TOO_MANY_REQUESTS {
             let headers=selected_headers(response.headers(),&[header::CONTENT_TYPE,header::RETRY_AFTER,header::HeaderName::from_static("x-request-id")]);
-            let bytes=match response.bytes().await {Ok(b)=>b,Err(_)=>return reply(StatusCode::BAD_GATEWAY,Body::empty())};
+            let bytes=match response.bytes().await {Ok(b)=>b,Err(_)=>{record_outcome(&app,index,Some(429),false,0);return reply(StatusCode::BAD_GATEWAY,Body::empty());}};
             let text=String::from_utf8_lossy(&bytes).into_owned();
             if is_quota(&text) {
                 let mut pool=lock(&app);let item=&mut pool.accounts[index];item.retry_at=now(&app).saturating_add(app.cooldown);item.last_quota=Some(Quota{body:text,content_type:headers.get(header::CONTENT_TYPE).cloned()});
-                probe.finished=true;drop(pool);continue;
+                probe.finished=true;drop(pool);record_outcome(&app,index,Some(429),true,wall_now().saturating_add(app.cooldown));continue;
             }
-            if probe.active {lock(&app).accounts[index].retry_at=now(&app).saturating_add(app.cooldown);probe.finished=true;}
+            let cooldown_until=if probe.active {lock(&app).accounts[index].retry_at=now(&app).saturating_add(app.cooldown);probe.finished=true;wall_now().saturating_add(app.cooldown)} else {0};
+            record_outcome(&app,index,Some(429),false,cooldown_until);
             let mut result=reply(StatusCode::TOO_MANY_REQUESTS,text);*result.headers_mut()=headers;
             if !result.headers().contains_key(header::CONTENT_TYPE){result.headers_mut().insert(header::CONTENT_TYPE,HeaderValue::from_static("application/json"));}
             return result;
@@ -103,7 +157,9 @@ async fn handle(State(app):State<Arc<App>>, req:Request)->Response<Body> {
             if response.status().is_success() { item.retry_at=0;item.last_quota=None; } else { item.retry_at=now(&app).saturating_add(app.cooldown); }
             probe.finished=true;
         }
-        let status=response.status();let headers=selected_headers(response.headers(),&[header::CONTENT_TYPE,header::RETRY_AFTER,header::HeaderName::from_static("x-request-id")]);
+        let status=response.status();
+        record_outcome(&app,index,Some(status.as_u16()),false,if probe.active && !status.is_success() {wall_now().saturating_add(app.cooldown)} else {0});
+        let headers=selected_headers(response.headers(),&[header::CONTENT_TYPE,header::RETRY_AFTER,header::HeaderName::from_static("x-request-id")]);
         let mut result=Response::builder().status(status).body(Body::from_stream(response.bytes_stream())).unwrap();
         *result.headers_mut()=headers;return result;
     }
@@ -121,7 +177,9 @@ pub fn run()->Result<(),Box<dyn std::error::Error>> {
     }
     let client=builder.build()?;
     let pool=Pool{accounts:(0..config.accounts.len()).map(|_|AccountState::default()).collect(),next:0};
-    let app=Arc::new(App{token:format!("Bearer {}",config.token).into_bytes(),accounts:config.accounts,cooldown:config.cooldown_ms,start:Instant::now(),pool:Mutex::new(pool),client});
+    let stats_file=config.stats_file.map(PathBuf::from);
+    let stats=load_stats(&stats_file,config.accounts.len());
+    let app=Arc::new(App{token:format!("Bearer {}",config.token).into_bytes(),accounts:config.accounts,cooldown:config.cooldown_ms,start:Instant::now(),pool:Mutex::new(pool),stats_file,stats:Mutex::new(stats),client});
     let runtime=tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     runtime.block_on(async move {
         let listener=tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST,0)).await?;
@@ -137,6 +195,13 @@ mod tests { use super::*; #[test] fn quota_codes_require_exact_code() {
     assert!(!is_quota(r#"{"error":{"code":"rate_limit_exceeded","type":"insufficient_quota"}}"#));
     assert!(!is_quota("not-json"));
     assert!(is_quota(r#"{"error":{"code":"insufficient_quota","message":"\ud800"}}"#));
+}
+#[test] fn usage_stats_are_normalized_without_credentials() {
+    let stats=normalize_stats(UsageStats::default(),2);
+    assert_eq!(stats.accounts.len(),2);
+    assert_eq!(stats.accounts[0].id,"paid1");
+    assert_eq!(stats.accounts[1].id,"paid2");
+    assert!(!serde_json::to_string(&stats).unwrap().contains("key"));
 }
 #[test] fn model_is_read_without_decoding_unrelated_message_text() {
     let body=br#"{"model":"chosen","input":"\ud800"}"#;

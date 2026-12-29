@@ -109,7 +109,7 @@ async function startEngine({ binary, workspace, state, model = DEFAULT_MODEL, ap
   const failover = secondApiKey ? await startOpenAIFailover([
     {key:apiKey, endpoint:testEndpoint || OPENAI_API, models:primaryModels},
     {key:secondApiKey, endpoint:secondTestEndpoint || OPENAI_API, models:secondaryModels}
-  ]) : null;
+  ], { statsFile:path.join(state, 'openai-key-usage.json') }) : null;
   const config = {
     enabled_providers: apiKey || !ollama ? ['openai'] : [],
     model: apiKey || !Object.keys(ollama?.models || {}).length ? 'openai/' + model : 'ollama/' + Object.keys(ollama.models)[0],
@@ -291,7 +291,7 @@ async function startEngine({ binary, workspace, state, model = DEFAULT_MODEL, ap
     stop() { queue.close(); failover?.close(); stop(); },
     async call(action, args = {}) {
       await verified;
-      const cfg = { model, paidModels, reasoningModels, ollama, workspace, configured: Boolean(apiKey), queue, memory, failoverEnabled: Boolean(failover) };
+      const cfg = { model, paidModels, reasoningModels, ollama, workspace, configured: Boolean(apiKey), queue, memory, failoverEnabled: Boolean(failover), keyUsage:() => failover?.stats?.() };
       const execute = () => dispatch(request, cfg, action, args);
       if (!['prompt','abort','queueRemove','queueResume','queueSteer'].includes(action)) return execute();
       return queue.serial(valid(args.id, /^ses[a-zA-Z0-9_-]+$/), execute);
@@ -325,17 +325,6 @@ async function selectModel(settings, value, image) {
 }
 
 
-// THECAST-AI Rust router hook: lane decision + internal ledger. Failure never blocks a prompt.
-async function routerPost(path, payload) {
-  try {
-    const r = await fetch('http://127.0.0.1:11436' + path, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload), signal: AbortSignal.timeout(1500)
-    });
-    return r.ok ? await r.json() : null;
-  } catch { return null; }
-}
-
 // The UI never receives provider configuration, credentials or a general HTTP proxy.
 async function dispatch(request, settings, action, args) {
   const { model, ollama, workspace, configured, queue } = settings;
@@ -348,7 +337,12 @@ async function dispatch(request, settings, action, args) {
     for (const {id} of sessions) {
       if (queue?.active(id) && !status[id]) status[id] = {type:'busy'};
     }
-    return { model, models, pdfModels: settings.paidModels, reasoning: { default: DEFAULT_REASONING, models: settings.reasoningModels }, workspace, configured, status: Object.fromEntries(Object.entries(status).map(([id, s]) => [id, { type: s.type }])), sessions: sessions
+    const keyUsage = await settings.keyUsage?.() || { version:1, updatedAt:0, accounts:[] };
+    const latestKey = [...(keyUsage.accounts || [])].filter(item => item.lastAttemptAt)
+      .sort((a,b) => b.lastAttemptAt - a.lastAttemptAt)[0];
+    const execution = latestKey ? { lane:latestKey.id, model:latestKey.lastModel, lastAttemptAt:latestKey.lastAttemptAt,
+      lastSuccessAt:latestKey.lastSuccessAt, lastFailureAt:latestKey.lastFailureAt, lastStatus:latestKey.lastStatus } : null;
+    return { model, models, pdfModels: settings.paidModels, keyUsage, execution, reasoning: { default: DEFAULT_REASONING, models: settings.reasoningModels }, workspace, configured, status: Object.fromEntries(Object.entries(status).map(([id, s]) => [id, { type: s.type }])), sessions: sessions
       .filter(s => s.directory === workspace && !s.parentID && !s.time.archived)
       .map(s => ({ id:s.id, title:s.title, time:s.time, cost:s.cost, model:sessionModel(s) })) };
   }
@@ -408,18 +402,8 @@ async function dispatch(request, settings, action, args) {
     return request('/session/' + id, { title }, 'PATCH');
   }
   if (action === 'prompt') {
-    const routeText = typeof args.text === 'string' ? args.text : '';
     const requested = args.model === undefined ? sessionModel(session) : args.model;
     const selected = await selectModel(settings, requested, args.image);
-    // The selected provider no longer identifies the billed account after failover.
-    if (selected.providerID !== 'ollama' && !settings.failoverEnabled) {
-      routerPost('/ledger', {
-        key: selected.providerID === 'openai-thecast' ? 'paid2' : 'paid1',
-        model: selected.providerID + '/' + selected.id,
-        input_tokens: Math.ceil(routeText.length / 4), output_tokens: null, est_cost_usd: null,
-        lane: selected.providerID === 'openai-thecast' ? 'paid2' : 'paid1', reason: ''
-      });
-    }
     const levels = settings.reasoningModels?.[selected.providerID + '/' + selected.id] || [];
     // Auto-routing: never ask user for reasoning level; fall back to a supported one.
     let choice = args.variant;
