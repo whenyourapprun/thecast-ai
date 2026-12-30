@@ -21,6 +21,7 @@ async function fixture(t,opts={}){
     if(mode[key]==='redirect'){res.writeHead(302,{location:'http://example.test/'}).end();return;}
     if(mode[key]==='hold-headers'){res.once('close',()=>closed++);await hold; if(!res.destroyed)res.end('late');return;}
     if(mode[key]==='hold-stream'){res.once('close',()=>closed++);res.writeHead(200,{'content-type':'text/event-stream'});res.write('data: first\n\n');await hold;if(!res.destroyed)res.end('data: last\n\n');return;}
+    if(mode[key]?.startsWith('stream-')){res.writeHead(200,{'content-type':'text/event-stream'});res.end('data: '+JSON.stringify({type:'response.created',response:{}})+'\n\ndata: '+JSON.stringify({type:'error',error:{code:mode[key].slice(7)}})+'\n\n');return;}
     if(mode[key]==='quota-surrogate'){res.writeHead(429,{'content-type':'application/json'}).end(JSON.stringify({error:{code:'insufficient_quota',message:'\ud800'}}));return;}
     if(mode[key]!=='ok'){res.writeHead(429,{'content-type':'application/json','retry-after':'17','x-request-id':'fixture'});res.end(JSON.stringify({error:{code:mode[key]}}));return;}
     res.writeHead(200,{'content-type':'text/event-stream','x-request-id':'fixture'});res.end('data: done\n\n');
@@ -136,4 +137,12 @@ test('Rust proxy preserves model eligibility and quota handling with unusual UTF
   assert.deepEqual(f.calls,['first','first']);
   f.mode.second='quota-surrogate';r=await f.send('shared');assert.equal(r.status,200);await r.text();
   assert.deepEqual(f.calls.slice(-2),['second','first']);
+});
+
+test('Rust proxy fails over when quota arrives inside an SSE stream', {skip:!fs.existsSync(binary),timeout:10000},async t=>{
+  const f=await fixture(t);f.mode.first='stream-credit_balance_exhausted';
+  const r=await f.send();assert.equal(r.status,200);assert.equal(await r.text(),'data: done\n\n');
+  assert.deepEqual(f.calls,['first','second']);
+  const next=await f.send();assert.equal(next.status,200);await next.text();
+  assert.equal(f.calls.at(-1),'second');
 });

@@ -120,9 +120,33 @@ fn select(app:&Arc<App>, attempted:&[usize], eligible:&[usize], preferred:Option
     }
     None
 }
+const QUOTA_CODES:[&str;6]=["insufficient_quota","credit_balance_exhausted","organization_spend_limit_exceeded","project_spend_limit_exceeded","api_key_spend_limit_exceeded","organization_usage_limit_exceeded"];
 fn is_quota(body:&str)->bool {
     let code=serde_json::from_str::<ErrorOnly>(body).ok().and_then(|v|v.error?.code);
-    matches!(code.as_deref(),Some("insufficient_quota"|"credit_balance_exhausted"|"organization_spend_limit_exceeded"|"project_spend_limit_exceeded"|"api_key_spend_limit_exceeded"|"organization_usage_limit_exceeded"))
+    code.as_deref().map(|code|QUOTA_CODES.contains(&code)).unwrap_or(false)
+}
+fn stream_quota_code(body:&str)->Option<&'static str> {
+    // A quota rejection can arrive as an SSE error event after HTTP 200.
+    // Only inspect the prefix before any model output, so quoted text in an
+    // answer can never trigger a replay on another account.
+    let output_at=["response.output_item.added","response.output_text.delta","response.function_call_arguments.delta","response.reasoning_summary_text.delta"].iter().filter_map(|marker|body.find(marker)).min().unwrap_or(body.len());
+    let prefix=&body[..output_at];
+    if !prefix.contains("\"type\":\"error\"") && !prefix.contains("\"type\": \"error\"") { return None; }
+    QUOTA_CODES.iter().copied().find(|code|prefix.contains(&format!("\"code\":\"{}\"",code)) || prefix.contains(&format!("\"code\": \"{}\"",code)))
+}
+fn stream_prefix_ready(body:&str)->bool {
+    ["response.output_item.added","response.output_text.delta","response.function_call_arguments.delta","response.reasoning_summary_text.delta","response.completed","response.failed","response.incomplete","\"type\":\"error\"","\"type\": \"error\""].iter().any(|marker|body.contains(marker))
+}
+struct PrefixStream<S> { prefix:Option<Vec<u8>>, inner:std::pin::Pin<Box<S>> }
+impl<S> futures_core::Stream for PrefixStream<S>
+where S:futures_core::Stream<Item=Result<axum::body::Bytes,reqwest::Error>> {
+    type Item=Result<axum::body::Bytes,reqwest::Error>;
+    fn poll_next(mut self:std::pin::Pin<&mut Self>, cx:&mut std::task::Context<'_>)->std::task::Poll<Option<Self::Item>> {
+        if let Some(prefix)=self.prefix.take() {
+            if !prefix.is_empty() { return std::task::Poll::Ready(Some(Ok(axum::body::Bytes::from(prefix)))); }
+        }
+        self.inner.as_mut().poll_next(cx)
+    }
 }
 fn selected_headers(from:&HeaderMap, names:&[header::HeaderName])->HeaderMap {
     let mut headers=HeaderMap::new();for name in names { if let Some(value)=from.get(name) { headers.insert(name.clone(),value.clone()); } }headers
@@ -150,7 +174,7 @@ async fn handle(State(app):State<Arc<App>>, req:Request)->Response<Body> {
         record_attempt(&app,index,model.as_deref());
         let upstream=app.client.post(format!("{}{}",account.endpoint,path)).header(header::AUTHORIZATION,format!("Bearer {}",account.key))
             .header(header::CONTENT_TYPE,content.clone()).header(header::ACCEPT,accept.clone()).body(body.clone()).send().await;
-        let response=match upstream {Ok(r)=>r,Err(_)=>{let cooldown_until=if probe.active {lock(&app).accounts[index].retry_at=now(&app).saturating_add(app.cooldown);probe.finished=true;wall_now().saturating_add(app.cooldown)} else {0};record_outcome(&app,index,None,false,cooldown_until);return reply(StatusCode::BAD_GATEWAY,Body::empty());}};
+        let mut response=match upstream {Ok(r)=>r,Err(_)=>{let cooldown_until=if probe.active {lock(&app).accounts[index].retry_at=now(&app).saturating_add(app.cooldown);probe.finished=true;wall_now().saturating_add(app.cooldown)} else {0};record_outcome(&app,index,None,false,cooldown_until);return reply(StatusCode::BAD_GATEWAY,Body::empty());}};
         if matches!(response.status().as_u16(),301|302|303|307|308) {
             let status=response.status().as_u16();
             let cooldown_until=if probe.active {lock(&app).accounts[index].retry_at=now(&app).saturating_add(app.cooldown);probe.finished=true;wall_now().saturating_add(app.cooldown)} else {0};
@@ -171,15 +195,33 @@ async fn handle(State(app):State<Arc<App>>, req:Request)->Response<Body> {
             if !result.headers().contains_key(header::CONTENT_TYPE){result.headers_mut().insert(header::CONTENT_TYPE,HeaderValue::from_static("application/json"));}
             return result;
         }
+        let status=response.status();
+        let headers=selected_headers(response.headers(),&[header::CONTENT_TYPE,header::RETRY_AFTER,header::HeaderName::from_static("x-request-id")]);
+        let mut prefix=Vec::new();
+        let is_sse=headers.get(header::CONTENT_TYPE).and_then(|v|v.to_str().ok()).map(|v|v.contains("text/event-stream")).unwrap_or(false);
+        if status.is_success() && is_sse {
+            loop {
+                let text=String::from_utf8_lossy(&prefix);
+                if stream_quota_code(&text).is_some() || stream_prefix_ready(&text) || prefix.len()>=262_144 { break; }
+                match tokio::time::timeout(std::time::Duration::from_secs(2),response.chunk()).await {
+                    Ok(Ok(Some(chunk)))=>prefix.extend_from_slice(&chunk),
+                    _=>break,
+                }
+            }
+            if let Some(code)=stream_quota_code(&String::from_utf8_lossy(&prefix)) {
+                let body=format!("{{\"error\":{{\"code\":\"{}\"}}}}",code);
+                let mut pool=lock(&app);let item=&mut pool.accounts[index];item.retry_at=now(&app).saturating_add(app.cooldown);item.last_quota=Some(Quota{body,content_type:Some(HeaderValue::from_static("application/json"))});
+                probe.finished=true;drop(pool);record_outcome(&app,index,Some(429),true,wall_now().saturating_add(app.cooldown));continue;
+            }
+        }
         if probe.active {
             let mut pool=lock(&app);let item=&mut pool.accounts[index];
-            if response.status().is_success() { item.retry_at=0;item.last_quota=None; } else { item.retry_at=now(&app).saturating_add(app.cooldown); }
+            if status.is_success() { item.retry_at=0;item.last_quota=None; } else { item.retry_at=now(&app).saturating_add(app.cooldown); }
             probe.finished=true;
         }
-        let status=response.status();
         record_outcome(&app,index,Some(status.as_u16()),false,if probe.active && !status.is_success() {wall_now().saturating_add(app.cooldown)} else {0});
-        let headers=selected_headers(response.headers(),&[header::CONTENT_TYPE,header::RETRY_AFTER,header::HeaderName::from_static("x-request-id")]);
-        let mut result=Response::builder().status(status).body(Body::from_stream(response.bytes_stream())).unwrap();
+        let stream=PrefixStream{prefix:Some(prefix),inner:Box::pin(response.bytes_stream())};
+        let mut result=Response::builder().status(status).body(Body::from_stream(stream)).unwrap();
         *result.headers_mut()=headers;return result;
     }
 }
@@ -233,5 +275,9 @@ mod tests { use super::*; #[test] fn quota_codes_require_exact_code() {
     assert_eq!(preferred_index(Some("ses_one"),&eligible),preferred_index(Some("ses_one"),&eligible));
     assert_eq!(preferred_index(None,&eligible),None);
     assert_eq!(preferred_index(Some("ses_one"),&[1]),Some(1));
+}
+#[test] fn stream_quota_is_detected_only_before_output() {
+    assert_eq!(stream_quota_code("data: {\"type\":\"error\",\"error\":{\"code\":\"credit_balance_exhausted\"}}\n\n"),Some("credit_balance_exhausted"));
+    assert_eq!(stream_quota_code("data: {\"type\":\"response.output_text.delta\",\"delta\":\"credit_balance_exhausted\"}\n\n"),None);
 }
 }

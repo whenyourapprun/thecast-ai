@@ -176,6 +176,41 @@ async function startJsFailover(accounts, { cooldownMs = 5 * 60_000, now = Date.n
             res.writeHead(response.status, headers);
             res.end(errorBody); return;
           }
+          if (response.ok && (response.headers.get('content-type') || '').includes('text/event-stream') && response.body) {
+            const reader = response.body.getReader();
+            const chunks = []; let size = 0, text = '';
+            const outputMarkers = ['response.output_item.added','response.output_text.delta','response.function_call_arguments.delta','response.reasoning_summary_text.delta'];
+            const readyMarkers = [...outputMarkers,'response.completed','response.failed','response.incomplete','"type":"error"','"type": "error"'];
+            while (size < 262144 && !readyMarkers.some(marker => text.includes(marker))) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              chunks.push(value); size += value.length;
+              text = Buffer.concat(chunks.map(chunk => Buffer.from(chunk))).toString('utf8');
+            }
+            const outputAt = Math.min(...outputMarkers.map(marker => {
+              const at = text.indexOf(marker); return at < 0 ? text.length : at;
+            }));
+            const prefix = text.slice(0, outputAt);
+            const quotaCode = (prefix.includes('"type":"error"') || prefix.includes('"type": "error"'))
+              ? [...QUOTA_CODES].find(code => prefix.includes('"code":"' + code + '"') || prefix.includes('"code": "' + code + '"'))
+              : null;
+            if (quotaCode) {
+              try { await reader.cancel(); } catch { /* already closed */ }
+              item.retryAt = now() + cooldownMs;
+              recordOutcome(index, 429, true, item.retryAt);
+              item.lastQuota = {body:JSON.stringify({error:{code:quotaCode}}), type:'application/json'};
+              continue;
+            }
+            const prefixBytes = Buffer.concat(chunks.map(chunk => Buffer.from(chunk)));
+            response = new Response(new ReadableStream({
+              start(controller) { if (prefixBytes.length) controller.enqueue(prefixBytes); },
+              async pull(controller) {
+                const { done, value } = await reader.read();
+                if (done) controller.close(); else controller.enqueue(value);
+              },
+              cancel() { return reader.cancel(); }
+            }), { status:response.status, headers:response.headers });
+          }
           if (probe) {
             if (response.ok) { item.retryAt = 0; item.lastQuota = null; }
             else item.retryAt = now() + cooldownMs;

@@ -13,5 +13,6 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "toki
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-std", "io-util", "sync", "time"] }
 reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls-native-roots", "stream"] }
 subtle = "2.6"
+futures-core = "0.3"
 base64 = "0.22"
 ring = "0.17"

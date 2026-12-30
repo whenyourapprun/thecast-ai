@@ -14,6 +14,11 @@ async function fixture(t, { models } = {}) {
     calls.push(key);
     if (key === 'first' && holdFirst) await holdFirst;
     if (status[key] === 'disconnect') { req.socket.destroy(); return; }
+    if (status[key]?.startsWith('stream-')) {
+      res.writeHead(200, {'content-type':'text/event-stream'});
+      res.end('data: ' + JSON.stringify({type:'response.created',response:{}}) + '\n\ndata: ' + JSON.stringify({type:'error',error:{code:status[key].slice(7)}}) + '\n\n');
+      return;
+    }
     if (status[key] !== 'ok') {
       res.writeHead(429, {'content-type':'application/json', 'retry-after':'17'});
       res.end(JSON.stringify({error:{code:status[key],type:'insufficient_quota'}})); return;
@@ -115,4 +120,10 @@ test('quota exhaustion never retries a model on an unsupported account', async t
   const response=await f.send(undefined,'first-only');
   assert.equal(response.status,429); await response.text();
   assert.deepEqual(f.calls,['first']);
+});
+
+test('quota inside an SSE stream triggers fallback', async t => {
+  const f=await fixture(t); f.status.first='stream-credit_balance_exhausted';
+  await f.success(); assert.deepEqual(f.calls,['first','second']);
+  await f.success(); assert.equal(f.calls.at(-1),'second');
 });
